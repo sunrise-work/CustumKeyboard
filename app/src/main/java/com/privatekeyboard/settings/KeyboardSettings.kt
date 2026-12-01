@@ -3,15 +3,11 @@ package com.privatekeyboard.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.privatekeyboard.ui.theme.KeyboardThemeMode
 
-/**
- * Настройки клавиатуры. Хранятся в SharedPreferences приложения.
- * Поля — Compose State, поэтому клавиатура перерисовывается сразу после изменения.
- * Клавиатура и экран настроек работают в одном процессе и видят одни и те же значения.
- */
 object KeyboardSettings {
 
     private const val PREFS = "keyboard_settings"
@@ -35,17 +31,17 @@ object KeyboardSettings {
     var themeMode by mutableStateOf(KeyboardThemeMode.LIGHT)
         private set
 
-    var keyHeightDp by mutableStateOf(300)
+    var keyHeightDp by mutableIntStateOf(300)
         private set
 
-    var cornerRadiusDp by mutableStateOf(8)
+    var cornerRadiusDp by mutableIntStateOf(8)
         private set
 
-    var fontSizeSp by mutableStateOf(18)
+    var fontSizeSp by mutableIntStateOf(18)
         private set
 
-    var vibrationMs by mutableStateOf(15)
-        private set
+    private val _vibrationMs = mutableIntStateOf(15)
+    val vibrationMs: Int get() = _vibrationMs.intValue
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -57,7 +53,7 @@ object KeyboardSettings {
         keyHeightDp = p.getInt(K_HEIGHT, 300).coerceIn(HEIGHT_MIN, HEIGHT_MAX)
         cornerRadiusDp = p.getInt(K_RADIUS, 8).coerceIn(RADIUS_MIN, RADIUS_MAX)
         fontSizeSp = p.getInt(K_FONT, 18).coerceIn(FONT_MIN, FONT_MAX)
-        vibrationMs = p.getInt(K_VIBRATION, 15).coerceIn(VIBRATION_MIN, VIBRATION_MAX)
+        _vibrationMs.intValue = p.getInt(K_VIBRATION, 15).coerceIn(VIBRATION_MIN, VIBRATION_MAX)
     }
 
     fun setTheme(mode: KeyboardThemeMode) {
@@ -81,8 +77,8 @@ object KeyboardSettings {
     }
 
     fun setVibrationMs(ms: Int) {
-        vibrationMs = ms.coerceIn(VIBRATION_MIN, VIBRATION_MAX)
-        write { putInt(K_VIBRATION, vibrationMs) }
+        _vibrationMs.intValue = ms.coerceIn(VIBRATION_MIN, VIBRATION_MAX)
+        write { putInt(K_VIBRATION, _vibrationMs.intValue) }
     }
 
     private fun write(block: SharedPreferences.Editor.() -> Unit) {
