@@ -22,6 +22,9 @@ import com.privatekeyboard.keyboard.ShiftState
 
 /**
  * Сетка клавиш: цифровой ряд, буквенные ряды, нижний ряд с пробелом и Backspace.
+ *
+ * gesturesEnabled = false отключает свайпы пробела и Backspace. Нужно в режиме
+ * переводчика: свайпы работают с полем приложения, а не с буфером переводчика.
  */
 @Composable
 fun KeyboardGrid(
@@ -30,10 +33,13 @@ fun KeyboardGrid(
     onText: (String) -> Unit,
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
-    onSpace: () -> Unit
+    onSpace: () -> Unit,
+    gesturesEnabled: Boolean = true
 ) {
     var popupModel by remember { mutableStateOf<KeyModel?>(null) }
     var popupAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var previewModel by remember { mutableStateOf<KeyModel?>(null) }
+    var previewAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val rows = KeyboardLayouts.rows(state.language, state.mode)
     val bottom = KeyboardLayouts.bottomRow(state.language, state.mode)
@@ -55,11 +61,34 @@ fun KeyboardGrid(
         }
     }
 
+    val hidePreview: () -> Unit = {
+        previewModel = null
+        previewAnchor = null
+    }
+
+    val showPreview: (KeyModel, LayoutCoordinates) -> Unit = { m, c ->
+        if (popupModel == null) {
+            previewModel = m
+            previewAnchor = c
+        }
+    }
+
+    val openPopup: (KeyModel, LayoutCoordinates) -> Unit = { m, c ->
+        hidePreview()
+        popupModel = m
+        popupAnchor = c
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 KeyboardLayouts.digits().forEach { model ->
-                    KeyButton(model = model, onTap = { handle(model) })
+                    KeyButton(
+                        model = model,
+                        onTap = { handle(model) },
+                        onPreviewStart = showPreview,
+                        onPreviewEnd = hidePreview
+                    )
                 }
             }
 
@@ -70,10 +99,9 @@ fun KeyboardGrid(
                             model = model,
                             isActive = model.action == KeyAction.Shift && state.shift != ShiftState.OFF,
                             onTap = { handle(model) },
-                            onLongPress = { m, coords ->
-                                popupModel = m
-                                popupAnchor = coords
-                            }
+                            onLongPress = openPopup,
+                            onPreviewStart = showPreview,
+                            onPreviewEnd = hidePreview
                         )
                     }
                 }
@@ -85,16 +113,19 @@ fun KeyboardGrid(
                     val isDelete = model.action == KeyAction.Backspace
 
                     val dragStart: ((Float) -> Unit)? = when {
+                        !gesturesEnabled -> null
                         isSpace -> gestures::onSpaceDragStart
                         isDelete -> gestures::onBackspaceDragStart
                         else -> null
                     }
                     val drag: ((Float) -> Unit)? = when {
+                        !gesturesEnabled -> null
                         isSpace -> gestures::onSpaceDrag
                         isDelete -> gestures::onBackspaceDrag
                         else -> null
                     }
                     val dragEnd: (() -> Unit)? = when {
+                        !gesturesEnabled -> null
                         isSpace -> gestures::onSpaceDragEnd
                         isDelete -> gestures::onBackspaceDragEnd
                         else -> null
@@ -110,6 +141,16 @@ fun KeyboardGrid(
                 }
             }
         }
+    }
+
+    // Бабл-предпросмотр показывается только пока нет открытого меню доп. символов.
+    val preview = previewModel
+    val pAnchor = previewAnchor
+    if (preview != null && pAnchor != null && popupModel == null) {
+        KeyPreviewBubble(
+            text = state.applyCase(preview.label),
+            anchor = pAnchor
+        )
     }
 
     val current = popupModel
