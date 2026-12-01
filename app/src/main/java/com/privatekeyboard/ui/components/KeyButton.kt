@@ -11,8 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,14 +30,39 @@ import androidx.compose.ui.unit.sp
 import com.privatekeyboard.keyboard.KeyAction
 import com.privatekeyboard.keyboard.KeyModel
 import com.privatekeyboard.settings.KeyboardSettings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
-private class CoordsHolder {
-    var value: LayoutCoordinates? = null
+/** Задержка перед началом непрерывного удаления при удержании Backspace. */
+private const val HOLD_DELAY_MS = 350L
+
+/** Интервал между символами при непрерывном удалении. */
+private const val REPEAT_INTERVAL_MS = 50L
+
+/** Состояние одной клавиши: координаты, задача повтора и флаг, что повтор уже сработал. */
+private class KeyHoldState {
+    var coords: LayoutCoordinates? = null
+    var repeatJob: Job? = null
+    var repeated = false
+
+    fun cancelRepeat() {
+        repeatJob?.cancel()
+        repeatJob = null
+    }
 }
 
 /**
- * Клавиша. Тап и долгое нажатие обрабатываются одним detectTapGestures,
- * горизонтальный drag (пробел, Backspace) — отдельным pointerInput.
+ * Клавиша клавиатуры.
+ *
+ * - Backspace: один символ на тап; при удержании дольше HOLD_DELAY_MS
+ *   удаление повторяется каждые REPEAT_INTERVAL_MS, пока палец на клавише.
+ *   Горизонтальный свайп отменяет повтор и переходит к удалению слов.
+ * - Текстовые клавиши: при нажатии показывается бабл-предпросмотр над клавишей,
+ *   при отпускании он исчезает. Долгое нажатие заменяет бабл меню доп. символов.
+ * - Пробел: свайп двигает курсор через onDrag*.
+ *
  * Лямбды читаются через rememberUpdatedState, поэтому pointerInput
  * не держит устаревшие замыкания.
  */
@@ -45,20 +72,32 @@ fun RowScope.KeyButton(
     isActive: Boolean = false,
     onTap: () -> Unit,
     onLongPress: ((KeyModel, LayoutCoordinates) -> Unit)? = null,
+    onPreviewStart: ((KeyModel, LayoutCoordinates) -> Unit)? = null,
+    onPreviewEnd: (() -> Unit)? = null,
     onDragStart: ((Float) -> Unit)? = null,
     onDrag: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
 ) {
     val currentTap by rememberUpdatedState(onTap)
     val currentLongPress by rememberUpdatedState(onLongPress)
+    val currentPreviewStart by rememberUpdatedState(onPreviewStart)
+    val currentPreviewEnd by rememberUpdatedState(onPreviewEnd)
     val currentDragStart by rememberUpdatedState(onDragStart)
     val currentDrag by rememberUpdatedState(onDrag)
     val currentDragEnd by rememberUpdatedState(onDragEnd)
-    val coords = remember { CoordsHolder() }
 
+    val scope = rememberCoroutineScope()
+    val hold = remember { KeyHoldState() }
+    DisposableEffect(Unit) {
+        onDispose { hold.cancelRepeat() }
+    }
+
+    val isRepeatKey = model.action == KeyAction.Backspace
+    val isPreviewKey = model.action is KeyAction.Text
     val isSwipeKey = onDragStart != null
+
     val colors = MaterialTheme.colorScheme
-    val background = when {
+    val bgColor = when {
         isActive -> colors.primary
         model.action is KeyAction.Text -> colors.surface
         else -> colors.surfaceVariant
@@ -72,13 +111,37 @@ fun RowScope.KeyButton(
             .fillMaxHeight()
             .padding(3.dp)
             .clip(RoundedCornerShape(radius))
-            .background(background)
-            .onGloballyPositioned { coords.value = it }
+            .background(bgColor)
+            .onGloballyPositioned { hold.coords = it }
             .pointerInput(model.label) {
                 detectTapGestures(
-                    onTap = { currentTap() },
-                    onLongPress = {
-                        val c = coords.value
+                    onPress = { _ ->
+                        hold.repeated = false
+                        if (isRepeatKey) {
+                            hold.cancelRepeat()
+                            hold.repeatJob = scope.launch {
+                                delay(HOLD_DELAY_MS)
+                                while (isActive) {
+                                    hold.repeated = true
+                                    currentTap()
+                                    delay(REPEAT_INTERVAL_MS)
+                                }
+                            }
+                        } else if (isPreviewKey) {
+                            hold.coords?.let { currentPreviewStart?.invoke(model, it) }
+                        }
+
+                        tryAwaitRelease()
+
+                        if (isRepeatKey) hold.cancelRepeat()
+                        if (isPreviewKey) currentPreviewEnd?.invoke()
+                    },
+                    onTap = { _ ->
+                        // Если непрерывное удаление уже сработало, одиночный символ не добавляем.
+                        if (!isRepeatKey || !hold.repeated) currentTap()
+                    },
+                    onLongPress = { _ ->
+                        val c = hold.coords
                         if (c != null && model.popups.isNotEmpty()) {
                             currentLongPress?.invoke(model, c)
                         }
@@ -89,7 +152,11 @@ fun RowScope.KeyButton(
                 if (isSwipeKey) {
                     Modifier.pointerInput(model.label) {
                         detectDragGestures(
-                            onDragStart = { offset -> currentDragStart?.invoke(offset.x) },
+                            onDragStart = { offset ->
+                                // Свайп важнее повтора: удаление слов начинается, повтор останавливается.
+                                hold.cancelRepeat()
+                                currentDragStart?.invoke(offset.x)
+                            },
                             onDrag = { change, _ ->
                                 change.consume()
                                 currentDrag?.invoke(change.position.x)
