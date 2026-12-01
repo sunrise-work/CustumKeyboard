@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.privatekeyboard.toolbar.ToolbarConfig
 import com.privatekeyboard.ui.settings.SettingsScreen
+import androidx.compose.foundation.layout.fillMaxSize
 import com.privatekeyboard.ui.theme.KeyboardTheme
 
 class SettingsActivity : ComponentActivity() {
