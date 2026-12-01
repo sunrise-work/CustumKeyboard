@@ -11,7 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -20,13 +27,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.privatekeyboard.keyboard.KeyboardPanel
 import com.privatekeyboard.toolbar.ToolbarButton
 import com.privatekeyboard.toolbar.ToolbarConfig
+
+/** Иконка для каждой кнопки верхней панели. */
+private fun ToolbarButton.icon(): ImageVector = when (this) {
+    ToolbarButton.CLIPBOARD -> Icons.Rounded.ContentPaste
+    ToolbarButton.EDITOR -> Icons.Rounded.Edit
+    ToolbarButton.TRANSLATOR -> Icons.Rounded.Translate
+    ToolbarButton.SETTINGS -> Icons.Rounded.Settings
+}
 
 /** Верхняя панель. Показывает только видимые кнопки в сохранённом порядке. */
 @Composable
@@ -55,11 +70,11 @@ fun KeyboardToolbar(
                     .clickable { onButton(button) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = button.label,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (active) Color.White else colors.onSurface
+                Icon(
+                    imageVector = button.icon(),
+                    contentDescription = button.title,
+                    tint = if (active) colors.onPrimary else colors.onSurface,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -90,6 +105,13 @@ fun ToolbarConfigPanel(config: ToolbarConfig) {
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Icon(
+                    imageVector = button.icon(),
+                    contentDescription = null,
+                    tint = colors.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = button.title,
                     modifier = Modifier.weight(1f),
