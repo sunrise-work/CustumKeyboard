@@ -6,11 +6,11 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 /**
- * Локальный движок подсказок. Работает только сassets и SharedPreferences,
+ * Локальный движок подсказок. Работает только с assets и SharedPreferences,
  * сетевых вызовов нет.
  *
- * Слова из стартового словаря ранжируются по позиции в файле (чем раньше,
- * тем частотнее). Слова пользователя учитываются после второго ввода.
+ * Слова стартового словаря ранжируются по позиции в файле (раньше — частотнее).
+ * Слова пользователя учитываются после второго ввода.
  */
 class WordEngine(context: Context) {
 
@@ -43,20 +43,43 @@ class WordEngine(context: Context) {
         loadUser()
     }
 
+    /** true, если слово есть в стартовом словаре или выучено пользователем. Сравнение без учёта регистра. */
     fun isKnown(word: String, lang: KeyboardLanguage): Boolean {
         val w = word.lowercase()
         return ranks.getValue(lang).containsKey(w) || (userCounts[w] ?: 0) >= LEARN_THRESHOLD
     }
 
-    /** До трёх вариантов: сначала исправление опечатки, затем продолжения префикса. */
+    /**
+     * До трёх вариантов, в порядке приоритета:
+     * 1) само слово, если оно известно; иначе лучшее исправление опечатки;
+     * 2) слова, продолжающие префикс;
+     * 3) частые слова с той же первой буквы, чтобы полоса не была пустой.
+     */
     fun rank(prefix: String, lang: KeyboardLanguage): List<String> {
         val w = prefix.lowercase()
         if (w.isEmpty()) return emptyList()
+        val map = ranks.getValue(lang)
         val result = LinkedHashSet<String>()
-        if (w.length >= MIN_CORRECT_LENGTH && !isKnown(w, lang)) {
+
+        if (isKnown(w, lang)) {
+            result += w
+        } else if (w.length >= MIN_CORRECT_LENGTH) {
             correct(w, lang)?.let { result += it }
         }
+
         result += complete(w, lang)
+
+        if (result.size < MAX_RESULTS) {
+            val initial = w.first()
+            map.entries
+                .asSequence()
+                .filter { it.key.first() == initial && it.key != w && it.key !in result }
+                .sortedBy { it.value }
+                .map { it.key }
+                .take(MAX_RESULTS - result.size)
+                .forEach { result += it }
+        }
+
         return result.take(MAX_RESULTS)
     }
 
@@ -70,7 +93,7 @@ class WordEngine(context: Context) {
             .minByOrNull { map.getValue(it) }
     }
 
-    /** Слова, начинающиеся с префикса, по частоте. */
+    /** Слова, начинающиеся с префикса (сам префикс не возвращается), по частоте. */
     fun complete(prefix: String, lang: KeyboardLanguage): List<String> {
         val p = prefix.lowercase()
         if (p.isEmpty()) return emptyList()
@@ -85,7 +108,7 @@ class WordEngine(context: Context) {
         return candidates.sortedBy { score(it, map) }.take(MAX_RESULTS)
     }
 
-    /** Запоминает неизвестное слово. Слова из стартового словаря не трогаем. */
+    /** Запоминает слово. Слова из стартового словаря не трогаем. */
     fun learn(word: String, lang: KeyboardLanguage) {
         val w = word.lowercase()
         if (w.length < MIN_LEARN_LENGTH || w.any { !it.isLetter() }) return
