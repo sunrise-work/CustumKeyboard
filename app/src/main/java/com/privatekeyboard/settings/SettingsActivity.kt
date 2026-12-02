@@ -6,9 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import com.privatekeyboard.toolbar.ToolbarConfig
 import com.privatekeyboard.ui.settings.SettingsScreen
-import androidx.compose.foundation.layout.fillMaxSize
 import com.privatekeyboard.ui.theme.KeyboardTheme
 
 class SettingsActivity : ComponentActivity() {
@@ -21,7 +21,10 @@ class SettingsActivity : ComponentActivity() {
         toolbarConfig = ToolbarConfig(this)
 
         setContent {
-            KeyboardTheme(mode = KeyboardSettings.themeMode) {
+            KeyboardTheme(
+                mode = KeyboardSettings.themeMode,
+                accent = Color(KeyboardSettings.accentArgb)
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
