@@ -386,6 +386,14 @@ private fun GeometrySection() {
             steps = 7
         ) { KeyboardSettings.keyGapV = it.roundToInt() }
 
+        SliderRow(
+            title = "Отступ с внизу",
+            valueText = "${KeyboardSettings.bottomPaddingDp} dp",
+            value = KeyboardSettings.bottomPaddingDp.toFloat(),
+            range = 0f..40f,
+            steps = 39
+        ) { KeyboardSettings.bottomPaddingDp = it.roundToInt() }
+
         SwitchRow(
             title = "Подсказки доп. символов на клавишах",
             checked = KeyboardSettings.showKeyHints,
