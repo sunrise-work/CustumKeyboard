@@ -86,6 +86,8 @@ object KeyboardSettings {
     var cornerRadiusDp: Int by reg(intPref("corner_radius", 8, 0, 24))
     var fontSizeSp: Int by reg(intPref("font_size", 18, 12, 26))
     var showKeyHints: Boolean by reg(boolPref("show_hints", true))
+    /** Отступ снизу от системной полосы жестов. Добавляется к реальной высоте навигационной панели. */
+    var bottomPaddingDp: Int by reg(intPref("bottom_padding", 12, 0, 40))
 
     // Ввод и поведение
     var previewEnabled: Boolean by reg(boolPref("preview", true))
