@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-enum class KeyboardThemeMode { LIGHT, DARK, AMOLED, MATERIAL_YOU }
+enum class KeyboardThemeMode { LIGHT, DARK, AMOLED, MATERIAL_YOU, CUSTOM }
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF3D5AFE),
@@ -38,9 +38,14 @@ private val AmoledColors = darkColorScheme(
     surfaceVariant = Color(0xFF161616)
 )
 
+/**
+ * Тема клавиатуры. В режиме CUSTOM акцент берётся из accent,
+ * остальные цвета — светлая схема.
+ */
 @Composable
 fun KeyboardTheme(
     mode: KeyboardThemeMode = KeyboardThemeMode.LIGHT,
+    accent: Color = Color(0xFF3D5AFE),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -48,6 +53,7 @@ fun KeyboardTheme(
         KeyboardThemeMode.LIGHT -> LightColors
         KeyboardThemeMode.DARK -> DarkColors
         KeyboardThemeMode.AMOLED -> AmoledColors
+        KeyboardThemeMode.CUSTOM -> LightColors.copy(primary = accent, onPrimary = Color.White)
         KeyboardThemeMode.MATERIAL_YOU -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (isSystemInDarkTheme()) dynamicDarkColorScheme(context)
