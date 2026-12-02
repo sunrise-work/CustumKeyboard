@@ -4,9 +4,12 @@ import android.content.ClipboardManager
 import android.view.inputmethod.InputConnection
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -15,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.privatekeyboard.clipboard.ClipboardHistory
@@ -42,6 +46,17 @@ import com.privatekeyboard.ui.theme.KeyboardTheme
 /** Высота блока переводчика над сеткой клавиш. */
 private val TRANSLATOR_PANEL_HEIGHT: Dp = 240.dp
 
+/**
+ * Корень клавиатуры. Компоновка сверху вниз: панель инструментов (44 dp),
+ * переводчик (только когда открыт), полоса подсказок (36 dp), сетка клавиш,
+ * отступ снизу.
+ *
+ * Высота окна считается явно: keyHeightDp + полоса + переводчик + отступ снизу.
+ * Сетка занимает остаток через weight, поэтому пустых зазоров не остаётся.
+ *
+ * Отступ снизу = высота навигационной панели из WindowInsets + bottomPaddingDp.
+ * Если в IME-окне системные insets недоступны, остаётся только bottomPaddingDp.
+ */
 @Composable
 fun KeyboardRoot(
     state: KeyboardState,
@@ -54,6 +69,7 @@ fun KeyboardRoot(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val editor = remember { TextEditorController(connectionProvider, clipboardManager) }
     val gestures = remember { KeyboardGestures(editor, connectionProvider) }
     val translator = remember { TranslatorController() }
@@ -68,9 +84,13 @@ fun KeyboardRoot(
         state.panel == KeyboardPanel.KEYS &&
         KeyboardSettings.suggestionsEnabled
 
+    val navBottom: Dp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val bottomInset: Dp = navBottom + KeyboardSettings.bottomPaddingDp.dp
+
     val totalHeight: Dp = KeyboardSettings.keyHeightDp.dp +
         (if (translatorOpen) TRANSLATOR_PANEL_HEIGHT else 0.dp) +
-        (if (barVisible) SUGGESTION_BAR_HEIGHT else 0.dp)
+        (if (barVisible) SUGGESTION_BAR_HEIGHT else 0.dp) +
+        bottomInset
 
     // Пока открыт переводчик, клавиши пишут в его буфер, а не в поле приложения.
     val keyText: (String) -> Unit = { text ->
@@ -125,7 +145,22 @@ fun KeyboardRoot(
                         },
                         onClose = { state.closePanel() }
                     )
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                }
+
+                if (barVisible) {
+                    SuggestionBar(
+                        items = suggestions.items,
+                        primaryIndex = suggestions.primaryIndex,
+                        punctuation = suggestions.punctuationMode,
+                        onPick = { index ->
+                            suggestions.pick(index)
+                            smartInput.syncAfterChange()
+                        }
+                    )
+                }
+
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    if (translatorOpen) {
                         KeyboardGrid(
                             state = state,
                             gestures = gestures,
@@ -136,19 +171,7 @@ fun KeyboardRoot(
                             onKeyPressed = keyPressed,
                             gesturesEnabled = false
                         )
-                    }
-                } else {
-                    if (barVisible) {
-                        SuggestionBar(
-                            items = suggestions.items,
-                            primaryIndex = suggestions.primaryIndex,
-                            onPick = { index ->
-                                suggestions.pick(index)
-                                smartInput.syncAfterChange()
-                            }
-                        )
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    } else {
                         when (state.panel) {
                             KeyboardPanel.KEYS -> KeyboardGrid(
                                 state = state,
@@ -171,13 +194,15 @@ fun KeyboardRoot(
                                     state.closePanel()
                                 }
                             )
-                            // Переводчик показывается через верхний блок выше.
+                            // Переводчик открывается через верхний блок выше.
                             KeyboardPanel.TRANSLATOR -> Unit
                             // Настройки открываются через Activity, не через панель.
                             KeyboardPanel.TOOLBAR_CONFIG -> Unit
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(bottomInset))
             }
         }
     }
