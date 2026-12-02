@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.ui.platform.ComposeView
@@ -59,11 +60,25 @@ class CustomKeyboardService : InputMethodService() {
         clipboardManager.addPrimaryClipChangedListener(clipListener)
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean {
+        return false
+    }
+
     override fun onCreateInputView(): View {
         val owner = requireNotNull(lifecycleOwner) { "LifecycleOwner не инициализирован" }
 
+        window?.window?.decorView?.let { decor ->
+            decor.setViewTreeLifecycleOwner(owner)
+            decor.setViewTreeViewModelStoreOwner(owner)
+            decor.setViewTreeSavedStateRegistryOwner(owner)
+        }
+
         return ComposeView(this).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
@@ -106,7 +121,6 @@ class CustomKeyboardService : InputMethodService() {
         super.onUpdateSelection(
             oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
         )
-        // Курсор могли сдвинуть вне клавиатуры: пересчитываем подсказки.
         if (::suggestions.isInitialized) suggestions.refresh()
     }
 
