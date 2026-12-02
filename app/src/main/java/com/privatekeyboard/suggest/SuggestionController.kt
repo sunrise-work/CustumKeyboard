@@ -8,10 +8,11 @@ import com.privatekeyboard.keyboard.KeyboardState
 import com.privatekeyboard.settings.KeyboardSettings
 
 /**
- * Состояние полосы подсказок и автозамены.
+ * Состояние полосы подсказок.
  *
- * Лучший вариант всегда в середине полосы (индекс primaryIndex).
- * Автозамена по пробелу применяется к тому же лучшему варианту.
+ * Два режима:
+ * - режим слова: до трёх вариантов, лучший в середине (primaryIndex);
+ * - режим знаков: когда слово не вводится, полоса показывает знаки препинания.
  */
 class SuggestionController(
     private val engine: WordEngine,
@@ -19,39 +20,67 @@ class SuggestionController(
     private val state: KeyboardState
 ) {
 
+    companion object {
+        /** Знаки, которые показываются, когда слово не вводится. */
+        val PUNCTUATION: List<String> = listOf(",", ".", "!", "?", ":", ";")
+        private const val CONTEXT_CHARS = 64
+    }
+
     var items by mutableStateOf<List<String>>(emptyList())
         private set
 
     var primaryIndex by mutableStateOf(0)
         private set
 
-    /** Слово перед курсором, состоящее из букв. */
+    var punctuationMode by mutableStateOf(true)
+        private set
+
+    /** Слово перед курсором, состоящее из букв (включая кириллицу и ё). */
     fun currentWord(): String {
-        val before = connection()?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+        val before = connection()?.getTextBeforeCursor(CONTEXT_CHARS, 0)?.toString().orEmpty()
         return before.takeLastWhile { it.isLetter() }
     }
 
     fun refresh() {
-        val word = currentWord()
-        if (word.isEmpty() || !KeyboardSettings.suggestionsEnabled) {
+        if (!KeyboardSettings.suggestionsEnabled) {
             items = emptyList()
-            primaryIndex = 0
             return
         }
+        val word = currentWord()
+        if (word.isEmpty()) {
+            punctuationMode = true
+            items = PUNCTUATION
+            primaryIndex = -1
+            return
+        }
+
+        punctuationMode = false
         val ranked = engine.rank(word, state.language).map { matchCase(word, it) }
-        if (ranked.size == 3) {
-            items = listOf(ranked[1], ranked[0], ranked[2])
-            primaryIndex = 1
-        } else {
-            items = ranked
-            primaryIndex = 0
+        when (ranked.size) {
+            0 -> {
+                items = listOf(word)
+                primaryIndex = 0
+            }
+            3 -> {
+                items = listOf(ranked[1], ranked[0], ranked[2])
+                primaryIndex = 1
+            }
+            else -> {
+                items = ranked
+                primaryIndex = 0
+            }
         }
     }
 
-    /** Заменяет текущее слово выбранной подсказкой и добавляет пробел. */
+    /** Выбор варианта из полосы. В режиме знаков вставляется знак, в режиме слова — слово с пробелом. */
     fun pick(index: Int) {
         val ic = connection() ?: return
         val chosen = items.getOrNull(index) ?: return
+        if (punctuationMode) {
+            ic.commitText(chosen, 1)
+            refresh()
+            return
+        }
         val word = currentWord()
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText("$chosen ", 1)
@@ -59,7 +88,7 @@ class SuggestionController(
         refresh()
     }
 
-    /** Обрабатывает пробел: автозамена опечатки или обычный пробел, плюс запоминание слова. */
+    /** Пробел: автозамена опечатки (если включена) или обычный пробел, плюс запоминание слова. */
     fun commitSpace() {
         val ic = connection() ?: return
         val lang = state.language
@@ -85,6 +114,7 @@ class SuggestionController(
         refresh()
     }
 
+    /** Сохраняет регистр: если слово начато с заглавной, подсказка тоже с заглавной. */
     private fun matchCase(typed: String, candidate: String): String =
         if (typed.isNotEmpty() && typed.first().isUpperCase()) {
             candidate.replaceFirstChar { it.uppercaseChar() }
