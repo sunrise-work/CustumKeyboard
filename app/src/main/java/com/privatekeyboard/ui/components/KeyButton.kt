@@ -1,25 +1,27 @@
 package com.privatekeyboard.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -29,42 +31,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.privatekeyboard.keyboard.KeyAction
 import com.privatekeyboard.keyboard.KeyModel
+import com.privatekeyboard.settings.KeyStyle
 import com.privatekeyboard.settings.KeyboardSettings
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-/** Задержка перед началом непрерывного удаления при удержании Backspace. */
+/** Задержка перед началом непрерывного удаления. */
 private const val HOLD_DELAY_MS = 350L
 
 /** Интервал между символами при непрерывном удалении. */
 private const val REPEAT_INTERVAL_MS = 50L
 
-/** Состояние одной клавиши: координаты, задача повтора и флаг, что повтор уже сработал. */
-private class KeyHoldState {
-    var coords: LayoutCoordinates? = null
-    var repeatJob: Job? = null
-    var repeated = false
+/** Порог в пикселях, после которого касание считается свайпом. */
+private const val SWIPE_SLOP_DP = 12
 
-    fun cancelRepeat() {
-        repeatJob?.cancel()
-        repeatJob = null
-    }
+private class CoordsHolder {
+    var value: LayoutCoordinates? = null
 }
+
+/** Обработчики одной клавиши. Берутся в начале жеста, поэтому свежие значения видны через rememberUpdatedState. */
+private class KeyCallbacks(
+    val onTap: () -> Unit,
+    val onLongPress: (() -> Unit)?,
+    val onPressStart: (() -> Unit)?,
+    val onPressEnd: (() -> Unit)?,
+    val onDragStart: ((Float) -> Unit)?,
+    val onDrag: ((Float) -> Unit)?,
+    val onDragEnd: (() -> Unit)?
+)
 
 /**
  * Клавиша клавиатуры.
  *
- * - Backspace: один символ на тап; при удержании дольше HOLD_DELAY_MS
- *   удаление повторяется каждые REPEAT_INTERVAL_MS, пока палец на клавише.
- *   Горизонтальный свайп отменяет повтор и переходит к удалению слов.
- * - Текстовые клавиши: при нажатии показывается бабл-предпросмотр над клавишей,
- *   при отпускании он исчезает. Долгое нажатие заменяет бабл меню доп. символов.
- * - Пробел: свайп двигает курсор через onDrag*.
- *
- * Лямбды читаются через rememberUpdatedState, поэтому pointerInput
- * не держит устаревшие замыкания.
+ * - Текстовые клавиши: бабл-предпросмотр при касании, тап вводит символ,
+ *   долгое нажатие (задержка из настроек) открывает меню доп. символов.
+ * - Backspace: тап удаляет символ; удержание дольше 350 мс запускает повтор
+ *   каждые 50 мс; горизонтальный свайп отменяет повтор и удаляет слова.
+ * - Пробел: тап вставляет пробел, свайп двигает курсор.
  */
 @Composable
 fun RowScope.KeyButton(
@@ -78,105 +85,191 @@ fun RowScope.KeyButton(
     onDrag: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
 ) {
-    val currentTap by rememberUpdatedState(onTap)
-    val currentLongPress by rememberUpdatedState(onLongPress)
-    val currentPreviewStart by rememberUpdatedState(onPreviewStart)
-    val currentPreviewEnd by rememberUpdatedState(onPreviewEnd)
-    val currentDragStart by rememberUpdatedState(onDragStart)
-    val currentDrag by rememberUpdatedState(onDrag)
-    val currentDragEnd by rememberUpdatedState(onDragEnd)
-
-    val scope = rememberCoroutineScope()
-    val hold = remember { KeyHoldState() }
-    DisposableEffect(Unit) {
-        onDispose { hold.cancelRepeat() }
-    }
-
+    val coords = remember { CoordsHolder() }
     val isRepeatKey = model.action == KeyAction.Backspace
-    val isPreviewKey = model.action is KeyAction.Text
-    val isSwipeKey = onDragStart != null
+    val isTextKey = model.action is KeyAction.Text
+
+    val longPress = onLongPress
+    val previewStart = onPreviewStart
+
+    val callbacks = KeyCallbacks(
+        onTap = onTap,
+        onLongPress = if (longPress != null && model.popups.isNotEmpty()) {
+            { coords.value?.let { longPress(model, it) }; Unit }
+        } else {
+            null
+        },
+        onPressStart = if (previewStart != null && isTextKey && KeyboardSettings.previewEnabled) {
+            { coords.value?.let { previewStart(model, it) }; Unit }
+        } else {
+            null
+        },
+        onPressEnd = if (isTextKey) onPreviewEnd else null,
+        onDragStart = onDragStart,
+        onDrag = onDrag,
+        onDragEnd = onDragEnd
+    )
+    val callbacksState = rememberUpdatedState(callbacks)
 
     val colors = MaterialTheme.colorScheme
-    val bgColor = when {
+    val background = when {
         isActive -> colors.primary
-        model.action is KeyAction.Text -> colors.surface
+        isTextKey -> colors.surface
         else -> colors.surfaceVariant
     }
     val textColor = if (isActive) Color.White else colors.onSurface
-    val radius = KeyboardSettings.cornerRadiusDp.dp
+    val hint = if (KeyboardSettings.showKeyHints) model.popups.firstOrNull() else null
 
     Box(
         modifier = Modifier
             .weight(model.weight)
             .fillMaxHeight()
-            .padding(3.dp)
-            .clip(RoundedCornerShape(radius))
-            .background(bgColor)
-            .onGloballyPositioned { hold.coords = it }
+            .padding(
+                horizontal = KeyboardSettings.keyGapH.dp,
+                vertical = KeyboardSettings.keyGapV.dp
+            )
+            .onGloballyPositioned { coords.value = it }
             .pointerInput(model.label) {
-                detectTapGestures(
-                    onPress = { _ ->
-                        hold.repeated = false
-                        if (isRepeatKey) {
-                            hold.cancelRepeat()
-                            hold.repeatJob = scope.launch {
-                                delay(HOLD_DELAY_MS)
-                                while (isActive) {
-                                    hold.repeated = true
-                                    currentTap()
-                                    delay(REPEAT_INTERVAL_MS)
-                                }
-                            }
-                        } else if (isPreviewKey) {
-                            hold.coords?.let { currentPreviewStart?.invoke(model, it) }
-                        }
-
-                        tryAwaitRelease()
-
-                        if (isRepeatKey) hold.cancelRepeat()
-                        if (isPreviewKey) currentPreviewEnd?.invoke()
-                    },
-                    onTap = { _ ->
-                        // Если непрерывное удаление уже сработало, одиночный символ не добавляем.
-                        if (!isRepeatKey || !hold.repeated) currentTap()
-                    },
-                    onLongPress = { _ ->
-                        val c = hold.coords
-                        if (c != null && model.popups.isNotEmpty()) {
-                            currentLongPress?.invoke(model, c)
-                        }
-                    }
+                handleKeyGestures(
+                    callbacks = callbacksState,
+                    repeats = isRepeatKey,
+                    longPressMs = { KeyboardSettings.longPressMs.toLong() }
                 )
             }
-            .then(
-                if (isSwipeKey) {
-                    Modifier.pointerInput(model.label) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                // Свайп важнее повтора: удаление слов начинается, повтор останавливается.
-                                hold.cancelRepeat()
-                                currentDragStart?.invoke(offset.x)
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                currentDrag?.invoke(change.position.x)
-                            },
-                            onDragEnd = { currentDragEnd?.invoke() },
-                            onDragCancel = { currentDragEnd?.invoke() }
-                        )
-                    }
-                } else {
-                    Modifier
-                }
-            ),
+    ) {
+        KeyFace(
+            label = model.label,
+            hint = hint,
+            background = background,
+            textColor = textColor,
+            style = KeyboardSettings.keyStyle,
+            radiusDp = KeyboardSettings.cornerRadiusDp,
+            fontSp = KeyboardSettings.fontSizeSp,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/**
+ * Визуал клавиши без жестов. Используется и в клавиатуре, и в превью настроек.
+ * Подсказка доп. символа выводится мелко в правом верхнем углу.
+ */
+@Composable
+fun KeyFace(
+    label: String,
+    hint: String?,
+    background: Color,
+    textColor: Color,
+    style: KeyStyle,
+    radiusDp: Int,
+    fontSp: Int,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(radiusDp.dp)
+    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    Box(
+        modifier = modifier
+            .then(if (style == KeyStyle.CARD) Modifier.shadow(3.dp, shape) else Modifier)
+            .clip(shape)
+            .background(background)
+            .then(if (style == KeyStyle.FLAT) Modifier.border(1.dp, outline, shape) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = model.label,
+            text = label,
             color = textColor,
-            fontSize = KeyboardSettings.fontSizeSp.sp,
+            fontSize = fontSp.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center
         )
+        if (hint != null) {
+            Text(
+                text = hint,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 5.dp),
+                color = textColor.copy(alpha = 0.5f),
+                fontSize = (fontSp * 0.6f).sp
+            )
+        }
+    }
+}
+
+/**
+ * Один жест на клавишу. Тап, долгое нажатие, повтор Backspace и горизонтальный
+ * свайп разбираются здесь, без системных таймаутов.
+ */
+private suspend fun PointerInputScope.handleKeyGestures(
+    callbacks: State<KeyCallbacks>,
+    repeats: Boolean,
+    longPressMs: () -> Long
+) {
+    val slop = SWIPE_SLOP_DP.dp.toPx()
+
+    coroutineScope {
+        val scope = this
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val cb = callbacks.value
+            val onLongPress = cb.onLongPress
+            val onDragStart = cb.onDragStart
+            val onDrag = cb.onDrag
+            val onDragEnd = cb.onDragEnd
+
+            cb.onPressStart?.invoke()
+
+            var dragging = false
+            var longFired = false
+            var repeated = false
+
+            val longJob: Job? = onLongPress?.let { action ->
+                scope.launch {
+                    delay(longPressMs())
+                    longFired = true
+                    action()
+                }
+            }
+
+            val repeatJob: Job? = if (repeats) {
+                scope.launch {
+                    delay(HOLD_DELAY_MS)
+                    while (isActive) {
+                        repeated = true
+                        cb.onTap()
+                        delay(REPEAT_INTERVAL_MS)
+                    }
+                }
+            } else {
+                null
+            }
+
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+
+                val x = change.position.x
+                if (!dragging && onDragStart != null && abs(x - down.position.x) > slop) {
+                    dragging = true
+                    longJob?.cancel()
+                    repeatJob?.cancel()
+                    onDragStart(down.position.x)
+                }
+                if (dragging) {
+                    change.consume()
+                    onDrag?.invoke(x)
+                }
+            }
+
+            longJob?.cancel()
+            repeatJob?.cancel()
+            cb.onPressEnd?.invoke()
+
+            if (dragging) {
+                onDragEnd?.invoke()
+            } else if (!longFired && !repeated) {
+                cb.onTap()
+            }
+        }
     }
 }
