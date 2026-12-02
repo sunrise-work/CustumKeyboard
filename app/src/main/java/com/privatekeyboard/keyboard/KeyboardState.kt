@@ -42,6 +42,18 @@ class KeyboardState {
         if (shift == ShiftState.ONCE) shift = ShiftState.OFF
     }
 
+    /**
+     * Автоматический Shift для нового предложения. Не трогает фиксированный Shift.
+     * Если on = false, сбрасывает только одноразовый Shift.
+     */
+    fun setAutoShift(on: Boolean) {
+        if (on) {
+            if (shift == ShiftState.OFF) shift = ShiftState.ONCE
+        } else if (shift == ShiftState.ONCE) {
+            shift = ShiftState.OFF
+        }
+    }
+
     fun applyCase(value: String): String =
         if (shift != ShiftState.OFF) value.uppercase() else value
 
