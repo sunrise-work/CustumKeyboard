@@ -86,16 +86,25 @@ object KeyboardSettings {
     var cornerRadiusDp: Int by reg(intPref("corner_radius", 8, 0, 24))
     var fontSizeSp: Int by reg(intPref("font_size", 18, 12, 26))
     var showKeyHints: Boolean by reg(boolPref("show_hints", true))
-    /** Отступ снизу от системной полосы жестов. Добавляется к реальной высоте навигационной панели. */
     var bottomPaddingDp: Int by reg(intPref("bottom_padding", 12, 0, 40))
+    /** Постоянный верхний ряд цифр над буквами. Сеттер setShowNumberRow генерируется автоматически. */
+    var showNumberRow: Boolean by reg(boolPref("show_number_row", true))
+    /** Прозрачность клавиш в процентах: 20..100. */
+    var keyOpacityPct: Int by reg(intPref("key_opacity", 100, 20, 100))
+    /** Затемнение обоев в процентах: 0..90. */
+    var wallpaperDimPct: Int by reg(intPref("wallpaper_dim", 40, 0, 90))
+    /** Меняется при каждой установке или сбросе обоев, чтобы клавиатура перечитала файл. */
+    var wallpaperRevision: Int by reg(intPref("wallpaper_rev", 0, 0, Int.MAX_VALUE))
 
     // Ввод и поведение
     var previewEnabled: Boolean by reg(boolPref("preview", true))
     var suggestionsEnabled: Boolean by reg(boolPref("suggestions", true))
-    var autoCorrect: Boolean by reg(boolPref("autocorrect", true))
+    /** Автозамена опечаток по пробелу. Ключ совпадает со старым autoCorrect, значения сохраняются. */
+    var autoReplaceEnabled: Boolean by reg(boolPref("autocorrect", true))
     var autoCapitalize: Boolean by reg(boolPref("autocapitalize", true))
     var doubleSpacePeriod: Boolean by reg(boolPref("double_space_period", true))
-    var longPressMs: Int by reg(intPref("long_press_ms", 350, 150, 500))
+    var longPressMs: Int by reg(intPref("long_press_ms", 250, 150, 500))
+    var swipeTypingEnabled: Boolean by reg(boolPref("swipe_typing", true))
 
     // Звук и вибрация
     var vibrationMs: Int by reg(intPref("vibration_ms", 15, 0, 60))
