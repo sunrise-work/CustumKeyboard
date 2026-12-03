@@ -12,10 +12,9 @@ import com.privatekeyboard.settings.KeyboardSettings
 /**
  * Состояние полосы подсказок, автозамены и вставки свайп-ввода.
  *
- * Режим слова: слева набранное слово, в центре основной вариант, справа второй.
- * Режим знаков: полоса показывает знаки препинания.
- * Режим свайпа: после вставки слова свайпом полоса показывает альтернативы, пока
- * вставленный текст стоит перед курсором.
+ * Режим слова: слева набранное слово, в центре основной вариант, справа второй
+ * или эмодзи (если слово есть в EmojiHints). Режим знаков: полоса показывает знаки.
+ * Режим свайпа: после вставки слова свайпом полоса показывает альтернативы.
  */
 class SuggestionController(
     private val engine: WordEngine,
@@ -37,7 +36,7 @@ class SuggestionController(
 
     private var lastAutoReplace: AutoReplace? = null
 
-    /** Точный текст, вставленный свайпом, включая пробелы по краям. */
+    /** Текст последней вставки свайпом. */
     private var swipeInserted: String? = null
     private var swipeBest: String? = null
     private var swipeAlternatives: List<String> = emptyList()
@@ -52,6 +51,10 @@ class SuggestionController(
     var punctuationMode by mutableStateOf(true)
         private set
 
+    /** Индекс эмодзи в полосе или -1, если эмодзи не предложен. */
+    var emojiIndex by mutableStateOf(-1)
+        private set
+
     /** Слово перед курсором из букв (включая кириллицу и ё). */
     fun currentWord(): String {
         val before = connection()?.getTextBeforeCursor(CONTEXT_CHARS, 0)?.toString().orEmpty()
@@ -62,6 +65,7 @@ class SuggestionController(
         if (!KeyboardSettings.suggestionsEnabled) {
             items = emptyList()
             primaryIndex = -1
+            emojiIndex = -1
             return
         }
 
@@ -75,21 +79,27 @@ class SuggestionController(
             punctuationMode = true
             items = PUNCTUATION
             primaryIndex = -1
+            emojiIndex = -1
             return
         }
 
         punctuationMode = false
         val candidates = engine.candidates(word, state.language).map { matchCase(word, it) }
         val center = candidates.firstOrNull() ?: word
-        val right = candidates.getOrNull(1)
+        val emoji = EmojiHints.forWord(word)
 
-        items = if (right != null) listOf(word, center, right) else listOf(word, center)
+        val list = arrayListOf(word, center)
+        val right = emoji ?: candidates.getOrNull(1)
+        if (right != null) list.add(right)
+
+        items = list
         primaryIndex = 1
+        emojiIndex = if (emoji != null) 2 else -1
     }
 
     /**
      * Вставляет слово, распознанное свайпом. Возвращает false, если подходящего слова нет.
-     * capitalize — учитывает Shift и автозаглавную букву.
+     * capitalize учитывает Shift и автозаглавную букву.
      */
     fun commitSwipe(result: SwipeResult, capitalize: Boolean): Boolean {
         val ic = connection() ?: return false
@@ -112,16 +122,22 @@ class SuggestionController(
         return true
     }
 
-    /** Выбор варианта. В режиме знаков вставляется знак, после свайпа слово заменяется, иначе набранное слово заменяется выбранным. */
+    /**
+     * Выбор варианта.
+     * - После свайпа слово заменяется выбранным.
+     * - В режиме знаков вставляется знак.
+     * - Эмодзи добавляется после набранного слова, слово остаётся.
+     * - Иначе набранное слово заменяется выбранным с пробелом.
+     */
     fun pick(index: Int) {
         val ic = connection() ?: return
         val chosen = items.getOrNull(index) ?: return
         lastAutoReplace = null
 
-        val inserted = activeSwipeText()
-        if (inserted != null) {
-            val lead = if (inserted.startsWith(" ")) " " else ""
-            ic.deleteSurroundingText(inserted.length, 0)
+        val swipeText = activeSwipeText()
+        if (swipeText != null) {
+            val lead = if (swipeText.startsWith(" ")) " " else ""
+            ic.deleteSurroundingText(swipeText.length, 0)
             ic.commitText("$lead$chosen ", 1)
             clearSwipe()
             engine.learn(chosen, state.language)
@@ -137,6 +153,14 @@ class SuggestionController(
 
         val word = currentWord()
         if (word.isEmpty()) return
+
+        if (index == emojiIndex) {
+            engine.learn(word, state.language)
+            ic.commitText(" $chosen ", 1)
+            refresh()
+            return
+        }
+
         ic.deleteSurroundingText(word.length, 0)
         ic.commitText("$chosen ", 1)
         engine.learn(chosen, state.language)
@@ -168,9 +192,36 @@ class SuggestionController(
         refresh()
     }
 
+    /** Вызывается перед знаком препинания: запоминает набранное слово. */
+    fun wordFinished() {
+        if (activeSwipeText() != null) return
+        val word = currentWord()
+        if (word.isEmpty()) return
+        engine.learn(word, state.language)
+    }
+
+    /**
+     * Удаление подсказки долгим нажатием: слово уходит в чёрный список.
+     * Набранное слово (левая кнопка) и эмодзи удалить нельзя. Возвращает true, если слово удалено.
+     */
+    fun forget(index: Int): Boolean {
+        if (punctuationMode) return false
+        val item = items.getOrNull(index) ?: return false
+
+        if (activeSwipeText() != null) {
+            if (item.equals(swipeBest, ignoreCase = true)) return false
+        } else if (index == 0 || index == emojiIndex) {
+            return false
+        }
+
+        engine.forget(item)
+        refresh()
+        return true
+    }
+
     /**
      * Отменяет последнюю автозамену, если Backspace нажат в течение 2 секунд
-     * и текст перед курсором ещё совпадает с заменой. Возвращает true, если отмена сработала.
+     * и текст перед курсором ещё совпадает с заменой.
      */
     fun undoAutoReplace(): Boolean {
         val ic = connection() ?: return false
@@ -201,21 +252,24 @@ class SuggestionController(
         return if (before == inserted) inserted else null
     }
 
-    /** Альтернативы свайпа: слева и справа, основной вариант в центре. */
+    /** Альтернативы свайпа: слева и справа, основной вариант в центре. Скрытые слова пропускаются. */
     private fun showSwipeItems() {
         val best = swipeBest ?: return
         val cased: (String) -> String = { word ->
             if (swipeCapitalized) word.replaceFirstChar { it.uppercaseChar() } else word
         }
         val bestCased = cased(best)
+        val alternatives = swipeAlternatives.filterNot { engine.isHidden(it) }
+
         val list = ArrayList<String>(3)
-        swipeAlternatives.getOrNull(0)?.let { list.add(cased(it)) }
+        alternatives.getOrNull(0)?.let { list.add(cased(it)) }
         list.add(bestCased)
-        swipeAlternatives.getOrNull(1)?.let { list.add(cased(it)) }
+        alternatives.getOrNull(1)?.let { list.add(cased(it)) }
 
         items = list
         primaryIndex = list.indexOf(bestCased)
         punctuationMode = false
+        emojiIndex = -1
     }
 
     private fun clearSwipe() {
