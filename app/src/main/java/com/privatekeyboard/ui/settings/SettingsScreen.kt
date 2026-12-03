@@ -137,6 +137,8 @@ fun SettingsScreen(toolbarConfig: ToolbarConfig) {
             GeometrySection()
             BehaviorSection()
             SoundSection()
+            SnippetsSection()
+            LearnedWordsSection()
             ToolbarSection(toolbarConfig)
             Spacer(Modifier.height(24.dp))
         }
