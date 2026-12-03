@@ -67,6 +67,8 @@ private inline fun <reified E : Enum<E>> enumPref(key: String, default: E): Pref
 object KeyboardSettings {
 
     private const val PREFS = "keyboard_settings"
+    private const val ARGB_MIN = Int.MIN_VALUE
+    private const val ARGB_MAX = Int.MAX_VALUE
 
     private val registry = mutableListOf<Pref<*>>()
     private var attached = false
@@ -78,7 +80,7 @@ object KeyboardSettings {
 
     // Внешний вид и геометрия
     var themeMode: KeyboardThemeMode by reg(enumPref("theme", KeyboardThemeMode.LIGHT))
-    var accentArgb: Int by reg(intPref("accent", 0xFF3D5AFE.toInt(), Int.MIN_VALUE, Int.MAX_VALUE))
+    var accentArgb: Int by reg(intPref("accent", 0xFF3D5AFE.toInt(), ARGB_MIN, ARGB_MAX))
     var keyStyle: KeyStyle by reg(enumPref("key_style", KeyStyle.CARD))
     var keyHeightDp: Int by reg(intPref("key_height", 300, 200, 400))
     var keyGapH: Int by reg(intPref("gap_h", 3, 0, 8))
@@ -87,26 +89,23 @@ object KeyboardSettings {
     var fontSizeSp: Int by reg(intPref("font_size", 18, 12, 26))
     var showKeyHints: Boolean by reg(boolPref("show_hints", true))
     var bottomPaddingDp: Int by reg(intPref("bottom_padding", 12, 0, 40))
-    /** Постоянный верхний ряд цифр над буквами. */
     var showNumberRow: Boolean by reg(boolPref("show_number_row", true))
-    /** Прозрачность клавиш в процентах: 20..100. */
     var keyOpacityPct: Int by reg(intPref("key_opacity", 100, 20, 100))
-    /** Затемнение обоев в процентах: 0..90. */
     var wallpaperDimPct: Int by reg(intPref("wallpaper_dim", 40, 0, 90))
-    /** Меняется при каждой установке или сбросе обоев, чтобы клавиатура перечитала файл. */
     var wallpaperRevision: Int by reg(intPref("wallpaper_rev", 0, 0, Int.MAX_VALUE))
+
+    // Своя тема: цвета в ARGB, используются только при themeMode = CUSTOM
+    var customBgArgb: Int by reg(intPref("custom_bg", 0xFFE6E9EF.toInt(), ARGB_MIN, ARGB_MAX))
+    var customKeyBgArgb: Int by reg(intPref("custom_key_bg", 0xFFFFFFFF.toInt(), ARGB_MIN, ARGB_MAX))
+    var customSpecialKeyBgArgb: Int by reg(intPref("custom_special_bg", 0xFFE0E0E0.toInt(), ARGB_MIN, ARGB_MAX))
+    var customTextArgb: Int by reg(intPref("custom_text", 0xFF1C1B1F.toInt(), ARGB_MIN, ARGB_MAX))
+    var customAccentArgb: Int by reg(intPref("custom_accent", 0xFF3D5AFE.toInt(), ARGB_MIN, ARGB_MAX))
 
     // Ввод и поведение
     var previewEnabled: Boolean by reg(boolPref("preview", true))
     var suggestionsEnabled: Boolean by reg(boolPref("suggestions", true))
-    /** Автозамена опечаток по пробелу. */
+    /** Ключ совпадает со старым autoCorrect, поэтому сохранённые значения не теряются. */
     var autoReplaceEnabled: Boolean by reg(boolPref("autocorrect", true))
-    /** Алиас для совместимости с SettingsScreen. */
-    var autoCorrect: Boolean
-        get() = autoReplaceEnabled
-        set(value) {
-            autoReplaceEnabled = value
-        }
     var autoCapitalize: Boolean by reg(boolPref("autocapitalize", true))
     var doubleSpacePeriod: Boolean by reg(boolPref("double_space_period", true))
     var longPressMs: Int by reg(intPref("long_press_ms", 250, 150, 500))
