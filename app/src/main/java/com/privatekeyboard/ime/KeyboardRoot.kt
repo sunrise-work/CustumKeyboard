@@ -64,4 +64,185 @@ private const val COMPACT_FACTOR = 0.8f
  * полоса редактора (если включена), полоса подсказок, основная область, отступ снизу.
  *
  * Основная область — сетка букв, панель эмодзи или панель буфера обмена.
- * Эмодзи открывается кнопкой 😊
+ * Эмодзи открывается кнопкой 😊 в нижнем ряду сетки.
+ */
+@Composable
+fun KeyboardRoot(
+    state: KeyboardState,
+    smartInput: SmartInput,
+    suggestions: SuggestionController,
+    connectionProvider: () -> InputConnection?,
+    clipboardManager: ClipboardManager,
+    clipboardHistory: ClipboardHistory,
+    toolbarConfig: ToolbarConfig,
+    onOpenSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val editor = remember { TextEditorController(connectionProvider, clipboardManager) }
+    val gestures = remember { KeyboardGestures(editor, connectionProvider) }
+    val translator = remember { TranslatorController(connectionProvider) }
+    val snippetStore = remember { SnippetsStore.get(context) }
+
+    // Контроллер подсказок создан без Context, поэтому хранилище шаблонов передаётся здесь.
+    SideEffect { suggestions.snippets = snippetStore }
+
+    DisposableEffect(Unit) {
+        onDispose { translator.close() }
+    }
+
+    val translatorOpen = state.panel == KeyboardPanel.TRANSLATOR
+    val emojiOpen = state.panel == KeyboardPanel.EMOJI
+
+    // Когда панель переводчика закрыта, фиксируем незавершённую фразу.
+    LaunchedEffect(translatorOpen) {
+        if (!translatorOpen) translator.endPhrase()
+    }
+
+    // Обои перечитываются при каждом изменении wallpaperRevision (установка или сброс).
+    val wallpaperRevision = KeyboardSettings.wallpaperRevision
+    val wallpaper: ImageBitmap? by produceState<ImageBitmap?>(null, wallpaperRevision) {
+        value = withContext(Dispatchers.IO) { decodeWallpaper(context) }
+    }
+
+    val stripVisible = state.isEditorBarVisible && !translatorOpen
+    val barVisible = !translatorOpen &&
+        !emojiOpen &&
+        state.panel == KeyboardPanel.KEYS &&
+        KeyboardSettings.suggestionsEnabled
+
+    val navBottom: Dp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val bottomInset: Dp = navBottom + KeyboardSettings.bottomPaddingDp.dp
+
+    val keysHeight: Dp = if (KeyboardSettings.showNumberRow) {
+        KeyboardSettings.keyHeightDp.dp
+    } else {
+        (KeyboardSettings.keyHeightDp * COMPACT_FACTOR).dp
+    }
+
+    val totalHeight: Dp = keysHeight +
+        (if (translatorOpen) TRANSLATOR_STRIP_HEIGHT else 0.dp) +
+        (if (stripVisible) EDITOR_STRIP_HEIGHT else 0.dp) +
+        (if (barVisible) SUGGESTION_BAR_HEIGHT else 0.dp) +
+        bottomInset
+
+    // В режиме переводчика клавиши идут через translator, который печатает в поле.
+    val keyText: (String) -> Unit = { text ->
+        if (translatorOpen) translator.typed(text) else smartInput.commitText(text)
+    }
+    val keyBackspace: () -> Unit = {
+        if (translatorOpen) translator.backspace() else smartInput.backspace()
+    }
+    val keyEnter: () -> Unit = {
+        if (translatorOpen) translator.newLine() else smartInput.enter()
+    }
+    val keySpace: () -> Unit = {
+        if (translatorOpen) translator.typed(" ") else smartInput.space()
+    }
+    val keyPressed: () -> Unit = { Haptics.tick(context) }
+    val openEmoji: () -> Unit = { state.togglePanel(KeyboardPanel.EMOJI) }
+
+    KeyboardTheme(mode = KeyboardSettings.themeMode) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(totalHeight)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            wallpaper?.let { bitmap ->
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = KeyboardSettings.wallpaperDimPct / 100f))
+                )
+            }
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                KeyboardToolbar(
+                    config = toolbarConfig,
+                    activePanel = state.panel,
+                    editorBarVisible = state.isEditorBarVisible,
+                    onButton = { button ->
+                        when (button) {
+                            ToolbarButton.SETTINGS -> onOpenSettings()
+                            ToolbarButton.EDITOR -> state.toggleEditorBar()
+                            else -> state.togglePanel(button.panel)
+                        }
+                    }
+                )
+
+                if (translatorOpen) {
+                    TranslatorPanel(
+                        controller = translator,
+                        onClose = { state.closePanel() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (stripVisible) {
+                    EditorPanel(
+                        editor = editor,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (barVisible) {
+                    SuggestionBar(
+                        items = suggestions.items,
+                        primaryIndex = suggestions.primaryIndex,
+                        punctuation = suggestions.punctuationMode,
+                        emojiIndex = suggestions.emojiIndex,
+                        onPick = { index ->
+                            suggestions.pick(index)
+                            smartInput.syncAfterChange()
+                        },
+                        onLongPress = { index ->
+                            suggestions.forget(index)
+                            smartInput.syncAfterChange()
+                        }
+                    )
+                }
+
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when (state.panel) {
+                        KeyboardPanel.KEYS, KeyboardPanel.EDITOR, KeyboardPanel.TRANSLATOR -> KeyboardGrid(
+                            state = state,
+                            gestures = gestures,
+                            suggestions = suggestions,
+                            onText = keyText,
+                            onBackspace = keyBackspace,
+                            onEnter = keyEnter,
+                            onSpace = keySpace,
+                            onKeyPressed = keyPressed,
+                            gesturesEnabled = !translatorOpen,
+                            onOpenEmoji = openEmoji
+                        )
+                        KeyboardPanel.EMOJI -> EmojiPanel(
+                            onInsert = { emoji -> smartInput.commitText(emoji) },
+                            onBackspace = { smartInput.backspace() },
+                            onClose = { state.closePanel() },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        KeyboardPanel.CLIPBOARD -> ClipboardPanel(
+                            history = clipboardHistory,
+                            onInsert = { text ->
+                                smartInput.commitText(text)
+                                state.closePanel()
+                            }
+                        )
+                        // Настройки открываются через Activity.
+                        KeyboardPanel.TOOLBAR_CONFIG -> Unit
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(bottomInset))
+            }
+        }
+    }
+}
