@@ -3,7 +3,8 @@ package com.privatekeyboard.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Alignment as LayoutAlignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment as LayoutAlignment
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
