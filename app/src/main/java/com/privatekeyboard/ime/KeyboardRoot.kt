@@ -187,8 +187,13 @@ fun KeyboardRoot(
                         items = suggestions.items,
                         primaryIndex = suggestions.primaryIndex,
                         punctuation = suggestions.punctuationMode,
+                        emojiIndex = suggestions.emojiIndex,
                         onPick = { index ->
                             suggestions.pick(index)
+                            smartInput.syncAfterChange()
+                        },
+                        onLongPress = { index ->
+                            suggestions.forget(index)
                             smartInput.syncAfterChange()
                         }
                     )
