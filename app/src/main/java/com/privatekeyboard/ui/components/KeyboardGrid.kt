@@ -82,7 +82,8 @@ fun KeyboardGrid(
     onEnter: () -> Unit,
     onSpace: () -> Unit,
     onKeyPressed: () -> Unit,
-    gesturesEnabled: Boolean = true
+    gesturesEnabled: Boolean = true,
+    onOpenEmoji: () -> Unit = {}
 ) {
     val holdSlide = remember { HoldSlideSession() }
     val session = remember { SwipeSession() }
@@ -119,6 +120,7 @@ fun KeyboardGrid(
             KeyAction.SwitchToSymbols -> state.switchMode(KeyboardMode.SYMBOLS)
             KeyAction.SwitchToLetters -> state.switchMode(KeyboardMode.LETTERS)
             KeyAction.SwitchLanguage -> state.toggleLanguage()
+            KeyAction.Emoji -> onOpenEmoji()
             KeyAction.Spacer -> Unit
         }
         onKeyPressed()
