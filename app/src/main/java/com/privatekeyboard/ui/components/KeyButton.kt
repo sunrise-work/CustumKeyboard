@@ -46,14 +46,17 @@ private const val HOLD_DELAY_MS = 350L
 /** Интервал между символами при непрерывном удалении. */
 private const val REPEAT_INTERVAL_MS = 50L
 
-/** Порог в пикселях, после которого касание считается свайпом. */
+/** Порог в dp, после которого касание считается горизонтальным свайпом. */
 private const val SWIPE_SLOP_DP = 12
+
+/** Порог в dp для смахивания вверх по клавише с дополнительным символом. */
+private const val FLICK_THRESHOLD_DP = 24
 
 private class CoordsHolder {
     var value: LayoutCoordinates? = null
 }
 
-/** Обработчики одной клавиши. Берутся в начале жеста, поэтому свежие значения видны через rememberUpdatedState. */
+/** Обработчики одной клавиши. Читаются через rememberUpdatedState, поэтому всегда свежие. */
 private class KeyCallbacks(
     val onTap: () -> Unit,
     val onLongPress: (() -> Unit)?,
@@ -61,17 +64,22 @@ private class KeyCallbacks(
     val onPressEnd: (() -> Unit)?,
     val onDragStart: ((Float) -> Unit)?,
     val onDrag: ((Float) -> Unit)?,
-    val onDragEnd: (() -> Unit)?
+    val onDragEnd: (() -> Unit)?,
+    val flickValue: String?,
+    val onFlickChange: ((Boolean) -> Unit)?,
+    val onFlickCommit: ((String) -> Unit)?
 )
 
 /**
  * Клавиша клавиатуры.
  *
- * - Текстовые клавиши: бабл-предпросмотр при касании, тап вводит символ,
- *   долгое нажатие (задержка из настроек) открывает меню доп. символов.
- * - Backspace: тап удаляет символ; удержание дольше 350 мс запускает повтор
- *   каждые 50 мс; горизонтальный свайп отменяет повтор и удаляет слова.
- * - Пробел: тап вставляет пробел, свайп двигает курсор.
+ * - Текстовые клавиши: бабл при касании, тап вводит символ, долгое нажатие
+ *   открывает меню доп. символов.
+ * - Смахивание вверх (только для клавиш с доп. символом): бабл показывает
+ *   первый доп. символ, при отпускании он вводится вместо буквы.
+ * - Backspace: тап удаляет символ, удержание повторяет удаление, горизонтальный
+ *   свайп удаляет слова.
+ * - Пробел: тап вставляет пробел, горизонтальный свайп двигает курсор.
  */
 @Composable
 fun RowScope.KeyButton(
@@ -81,6 +89,8 @@ fun RowScope.KeyButton(
     onLongPress: ((KeyModel, LayoutCoordinates) -> Unit)? = null,
     onPreviewStart: ((KeyModel, LayoutCoordinates) -> Unit)? = null,
     onPreviewEnd: (() -> Unit)? = null,
+    onFlickChange: ((KeyModel, LayoutCoordinates, Boolean) -> Unit)? = null,
+    onFlickCommit: ((String) -> Unit)? = null,
     onDragStart: ((Float) -> Unit)? = null,
     onDrag: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
@@ -91,6 +101,8 @@ fun RowScope.KeyButton(
 
     val longPress = onLongPress
     val previewStart = onPreviewStart
+    val flickChange = onFlickChange
+    val flickValue = if (isTextKey && onFlickCommit != null) model.popups.firstOrNull() else null
 
     val callbacks = KeyCallbacks(
         onTap = onTap,
@@ -107,7 +119,14 @@ fun RowScope.KeyButton(
         onPressEnd = if (isTextKey) onPreviewEnd else null,
         onDragStart = onDragStart,
         onDrag = onDrag,
-        onDragEnd = onDragEnd
+        onDragEnd = onDragEnd,
+        flickValue = flickValue,
+        onFlickChange = if (flickChange != null && flickValue != null) {
+            { active: Boolean -> coords.value?.let { flickChange(model, it, active) }; Unit }
+        } else {
+            null
+        },
+        onFlickCommit = onFlickCommit
     )
     val callbacksState = rememberUpdatedState(callbacks)
 
@@ -151,7 +170,7 @@ fun RowScope.KeyButton(
 }
 
 /**
- * Визуал клавиши без жестов. Используется и в клавиатуре, и в превью настроек.
+ * Визуал клавиши без жестов. Используется в клавиатуре и в превью настроек.
  * Подсказка доп. символа выводится мелко в правом верхнем углу.
  */
 @Composable
@@ -196,8 +215,8 @@ fun KeyFace(
 }
 
 /**
- * Один жест на клавишу. Тап, долгое нажатие, повтор Backspace и горизонтальный
- * свайп разбираются здесь, без системных таймаутов.
+ * Один жест на клавишу: тап, долгое нажатие, повтор Backspace, горизонтальный
+ * свайп и смахивание вверх для доп. символа. Все решения принимаются здесь.
  */
 private suspend fun PointerInputScope.handleKeyGestures(
     callbacks: State<KeyCallbacks>,
@@ -205,24 +224,26 @@ private suspend fun PointerInputScope.handleKeyGestures(
     longPressMs: () -> Long
 ) {
     val slop = SWIPE_SLOP_DP.dp.toPx()
+    val flickSlop = FLICK_THRESHOLD_DP.dp.toPx()
 
     coroutineScope {
         val scope = this
         awaitEachGesture {
             val down = awaitFirstDown()
             val cb = callbacks.value
-            val onLongPress = cb.onLongPress
             val onDragStart = cb.onDragStart
             val onDrag = cb.onDrag
             val onDragEnd = cb.onDragEnd
+            val flickValue = cb.flickValue
 
             cb.onPressStart?.invoke()
 
             var dragging = false
+            var flicking = false
             var longFired = false
             var repeated = false
 
-            val longJob: Job? = onLongPress?.let { action ->
+            val longJob: Job? = cb.onLongPress?.let { action ->
                 scope.launch {
                     delay(longPressMs())
                     longFired = true
@@ -248,8 +269,28 @@ private suspend fun PointerInputScope.handleKeyGestures(
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
 
-                val x = change.position.x
-                if (!dragging && onDragStart != null && abs(x - down.position.x) > slop) {
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+
+                // Смахивание вверх: только до долгого нажатия и только если движение вертикальное.
+                if (!dragging && !longFired && flickValue != null) {
+                    val nowFlicking = dy < -flickSlop && abs(dy) > abs(dx)
+                    if (nowFlicking != flicking) {
+                        flicking = nowFlicking
+                        if (flicking) {
+                            longJob?.cancel()
+                            repeatJob?.cancel()
+                        }
+                        cb.onFlickChange?.invoke(flicking)
+                    }
+                }
+
+                if (flicking) {
+                    change.consume()
+                    continue
+                }
+
+                if (!dragging && onDragStart != null && abs(dx) > slop) {
                     dragging = true
                     longJob?.cancel()
                     repeatJob?.cancel()
@@ -257,7 +298,7 @@ private suspend fun PointerInputScope.handleKeyGestures(
                 }
                 if (dragging) {
                     change.consume()
-                    onDrag?.invoke(x)
+                    onDrag?.invoke(change.position.x)
                 }
             }
 
@@ -265,10 +306,13 @@ private suspend fun PointerInputScope.handleKeyGestures(
             repeatJob?.cancel()
             cb.onPressEnd?.invoke()
 
-            if (dragging) {
-                onDragEnd?.invoke()
-            } else if (!longFired && !repeated) {
-                cb.onTap()
+            when {
+                flicking -> {
+                    cb.onFlickChange?.invoke(false)
+                    flickValue?.let { cb.onFlickCommit?.invoke(it) }
+                }
+                dragging -> onDragEnd?.invoke()
+                !longFired && !repeated -> cb.onTap()
             }
         }
     }
