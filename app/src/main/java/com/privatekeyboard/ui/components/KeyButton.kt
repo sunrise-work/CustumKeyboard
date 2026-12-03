@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,9 @@ private class CoordsHolder {
 private class KeyCallbacks(
     val onTap: () -> Unit,
     val onLongPress: (() -> Unit)?,
+    val onHoldStart: ((Float) -> Unit)?,
+    val onHoldMove: ((Float) -> Unit)?,
+    val onHoldRelease: (() -> Unit)?,
     val onPressStart: (() -> Unit)?,
     val onPressEnd: (() -> Unit)?,
     val onDragStart: ((Float) -> Unit)?,
@@ -73,13 +77,12 @@ private class KeyCallbacks(
 /**
  * Клавиша клавиатуры.
  *
- * - Текстовые клавиши: бабл при касании, тап вводит символ, долгое нажатие
- *   открывает меню доп. символов.
- * - Смахивание вверх (только для клавиш с доп. символом): бабл показывает
- *   первый доп. символ, при отпускании он вводится вместо буквы.
- * - Backspace: тап удаляет символ, удержание повторяет удаление, горизонтальный
- *   свайп удаляет слова.
- * - Пробел: тап вставляет пробел, горизонтальный свайп двигает курсор.
+ * - Текстовые клавиши: бабл при касании, тап вводит символ.
+ * - Долгое нажатие открывает меню доп. символов. Палец можно не отпускать:
+ *   сдвиг по горизонтали подсвечивает вариант, отпускание вставляет его.
+ * - Смахивание вверх: бабл с первым доп. символом, при отпускании он вводится.
+ * - Backspace: тап, удержание повторяет удаление, свайп удаляет слова.
+ * - Пробел: тап вставляет пробел, свайп двигает курсор.
  */
 @Composable
 fun RowScope.KeyButton(
@@ -91,6 +94,8 @@ fun RowScope.KeyButton(
     onPreviewEnd: (() -> Unit)? = null,
     onFlickChange: ((KeyModel, LayoutCoordinates, Boolean) -> Unit)? = null,
     onFlickCommit: ((String) -> Unit)? = null,
+    holdSlide: HoldSlideSession? = null,
+    onHoldRelease: (() -> Unit)? = null,
     onDragStart: ((Float) -> Unit)? = null,
     onDrag: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
@@ -103,6 +108,20 @@ fun RowScope.KeyButton(
     val previewStart = onPreviewStart
     val flickChange = onFlickChange
     val flickValue = if (isTextKey && onFlickCommit != null) model.popups.firstOrNull() else null
+    val session = holdSlide
+    val holdEnabled = session != null && isTextKey && model.popups.isNotEmpty()
+
+    val holdStart: ((Float) -> Unit)? = if (holdEnabled && session != null) { localX ->
+        coords.value?.let { session.start(it.positionOnScreen().x + localX) }
+    } else {
+        null
+    }
+
+    val holdMove: ((Float) -> Unit)? = if (holdEnabled && session != null) { localX ->
+        coords.value?.let { session.moveTo(it.positionOnScreen().x + localX) }
+    } else {
+        null
+    }
 
     val callbacks = KeyCallbacks(
         onTap = onTap,
@@ -111,6 +130,9 @@ fun RowScope.KeyButton(
         } else {
             null
         },
+        onHoldStart = holdStart,
+        onHoldMove = holdMove,
+        onHoldRelease = if (holdEnabled) onHoldRelease else null,
         onPressStart = if (previewStart != null && isTextKey && KeyboardSettings.previewEnabled) {
             { coords.value?.let { previewStart(model, it) }; Unit }
         } else {
@@ -171,7 +193,7 @@ fun RowScope.KeyButton(
 
 /**
  * Визуал клавиши без жестов. Используется в клавиатуре и в превью настроек.
- * Подсказка доп. символа выводится мелко в правом верхнем углу.
+ * Прозрачность фона берётся из keyOpacityPct, текст остаётся непрозрачным.
  */
 @Composable
 fun KeyFace(
@@ -186,11 +208,12 @@ fun KeyFace(
 ) {
     val shape = RoundedCornerShape(radiusDp.dp)
     val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    val opacity = KeyboardSettings.keyOpacityPct / 100f
     Box(
         modifier = modifier
             .then(if (style == KeyStyle.CARD) Modifier.shadow(3.dp, shape) else Modifier)
             .clip(shape)
-            .background(background)
+            .background(background.copy(alpha = opacity))
             .then(if (style == KeyStyle.FLAT) Modifier.border(1.dp, outline, shape) else Modifier),
         contentAlignment = Alignment.Center
     ) {
@@ -215,8 +238,10 @@ fun KeyFace(
 }
 
 /**
- * Один жест на клавишу: тап, долгое нажатие, повтор Backspace, горизонтальный
- * свайп и смахивание вверх для доп. символа. Все решения принимаются здесь.
+ * Один жест на клавишу. Все решения принимаются здесь.
+ *
+ * После срабатывания долгого нажатия палец больше не считается тапом:
+ * движения передаются в onHoldMove, а отпускание — в onHoldRelease.
  */
 private suspend fun PointerInputScope.handleKeyGestures(
     callbacks: State<KeyCallbacks>,
@@ -247,6 +272,7 @@ private suspend fun PointerInputScope.handleKeyGestures(
                 scope.launch {
                     delay(longPressMs())
                     longFired = true
+                    cb.onHoldStart?.invoke(down.position.x)
                     action()
                 }
             }
@@ -269,11 +295,16 @@ private suspend fun PointerInputScope.handleKeyGestures(
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
 
+                if (longFired) {
+                    cb.onHoldMove?.invoke(change.position.x + 0f)
+                    change.consume()
+                    continue
+                }
+
                 val dx = change.position.x - down.position.x
                 val dy = change.position.y - down.position.y
 
-                // Смахивание вверх: только до долгого нажатия и только если движение вертикальное.
-                if (!dragging && !longFired && flickValue != null) {
+                if (!dragging && flickValue != null) {
                     val nowFlicking = dy < -flickSlop && abs(dy) > abs(dx)
                     if (nowFlicking != flicking) {
                         flicking = nowFlicking
@@ -311,8 +342,9 @@ private suspend fun PointerInputScope.handleKeyGestures(
                     cb.onFlickChange?.invoke(false)
                     flickValue?.let { cb.onFlickCommit?.invoke(it) }
                 }
+                longFired -> cb.onHoldRelease?.invoke()
                 dragging -> onDragEnd?.invoke()
-                !longFired && !repeated -> cb.onTap()
+                !repeated -> cb.onTap()
             }
         }
     }
