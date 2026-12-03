@@ -217,7 +217,7 @@ fun KeyboardRoot(
                             )
                             KeyboardPanel.EDITOR -> EditorPanel(
                                 editor = editor,
-                                onExit = { state.closePanel() }
+                                onClose = { state.closePanel() }
                             )
                             KeyboardPanel.CLIPBOARD -> ClipboardPanel(
                                 history = clipboardHistory,
