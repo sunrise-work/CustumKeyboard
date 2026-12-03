@@ -3,8 +3,7 @@ package com.privatekeyboard.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Alignment as LayoutAlignment
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -60,16 +58,15 @@ private const val REPEAT_INTERVAL_MS = 60L
 private val KEY_WIDTH: Dp = 44.dp
 
 /**
- * Компактная полоса редактора текста. Открывается над сеткой букв,
- * сетка остаётся рабочей: можно двигать курсор и сразу печатать.
+ * Компактная полоса редактора текста. Стоит над сеткой букв, сетка остаётся рабочей.
  *
  * Стрелки повторяются при удержании. «Выделить» включает режим выделения
  * стрелками и подсвечивается акцентом, пока режим активен.
+ * Закрывается кнопкой карандаша на верхней панели, отдельного крестика нет.
  */
 @Composable
 fun EditorPanel(
     editor: TextEditorController,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -80,14 +77,14 @@ fun EditorPanel(
             .height(EDITOR_STRIP_HEIGHT)
             .background(colors.background)
             .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = LayoutAlignment.CenterVertically
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = LayoutAlignment.CenterVertically
         ) {
             StripKey(
                 icon = Icons.Rounded.KeyboardArrowLeft,
@@ -143,14 +140,6 @@ fun EditorPanel(
                 description = "Вставить"
             ) { editor.paste() }
         }
-
-        Spacer(Modifier.width(4.dp))
-
-        StripKey(
-            icon = Icons.Rounded.Close,
-            description = "Закрыть редактор",
-            onClick = onClose
-        )
     }
 }
 
