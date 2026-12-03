@@ -1,5 +1,7 @@
 package com.privatekeyboard.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,15 +52,22 @@ import androidx.compose.ui.unit.sp
 import com.privatekeyboard.settings.Haptics
 import com.privatekeyboard.settings.KeyStyle
 import com.privatekeyboard.settings.KeyboardSettings
+import com.privatekeyboard.settings.deleteWallpaper
+import com.privatekeyboard.settings.saveWallpaper
 import com.privatekeyboard.toolbar.ToolbarButton
 import com.privatekeyboard.toolbar.ToolbarConfig
 import com.privatekeyboard.ui.components.KeyFace
 import com.privatekeyboard.ui.components.SuggestionBar
 import com.privatekeyboard.ui.theme.KeyboardThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+/** Палитра акцентных цветов для режима «Свой цвет». */
 private val ACCENT_SWATCHES: List<Int> = listOf(
-    0xFF3D5AFE, 0xFF00897B, 0xFFE53935, 0xFF8E24AA, 0xFFFB8C00, 0xFF43A047
+    0xFF3D5AFE, 0xFF1E88E5, 0xFF00897B, 0xFF43A047, 0xFFFFCC00,
+    0xFFFB8C00, 0xFFE53935, 0xFFEC407A, 0xFF8E24AA, 0xFF6D4C41
 ).map { it.toInt() }
 
 /** Экран настроек: живое превью сверху, секции с настройками снизу. */
@@ -100,6 +109,7 @@ fun SettingsScreen(toolbarConfig: ToolbarConfig) {
                 .verticalScroll(rememberScrollState())
         ) {
             ThemeSection()
+            WallpaperSection()
             GeometrySection()
             BehaviorSection()
             SoundSection()
@@ -155,12 +165,14 @@ private fun KeyboardPreview(modifier: Modifier = Modifier) {
         PreviewToolbar()
         if (KeyboardSettings.suggestionsEnabled) {
             SuggestionBar(
-                items = listOf("приветик", "привет", "приветствую"),
+                items = listOf("прив", "привет", "приветик"),
                 primaryIndex = 1,
                 onPick = {}
             )
         }
-        PreviewRow(rowHeight, PREVIEW_DIGITS)
+        if (KeyboardSettings.showNumberRow) {
+            PreviewRow(rowHeight, PREVIEW_DIGITS)
+        }
         PreviewRow(rowHeight, PREVIEW_LETTERS_1)
         PreviewRow(rowHeight, PREVIEW_LETTERS_2)
         PreviewRow(rowHeight, PREVIEW_LETTERS_3)
@@ -187,7 +199,7 @@ private fun PreviewToolbar() {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .fillMaxSize()
                     .padding(2.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (index == 0) colors.primary else colors.surfaceVariant),
@@ -223,7 +235,7 @@ private fun RowScope.PreviewKeyCell(key: PreviewKey) {
         key.functional -> colors.surfaceVariant
         else -> colors.surface
     }
-    val textColor = if (key.highlighted) Color.White else colors.onSurface
+    val textColor = if (key.highlighted) colors.onPrimary else colors.onSurface
     val hint = if (KeyboardSettings.showKeyHints) key.hint else null
 
     Box(
@@ -274,15 +286,22 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 private fun ThemeSection() {
     val colors = MaterialTheme.colorScheme
     SectionCard("Оформление") {
+        Text(
+            text = "Тема",
+            fontSize = 13.sp,
+            color = colors.onSurface.copy(alpha = 0.7f)
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ThemeChip(KeyboardThemeMode.LIGHT, "Светлая")
-            ThemeChip(KeyboardThemeMode.DARK, "Тёмная")
-            ThemeChip(KeyboardThemeMode.AMOLED, "AMOLED")
-            ThemeChip(KeyboardThemeMode.MATERIAL_YOU, "Material You")
-            ThemeChip(KeyboardThemeMode.CUSTOM, "Свой цвет")
+            KeyboardThemeMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = KeyboardSettings.themeMode == mode,
+                    onClick = { KeyboardSettings.themeMode = mode },
+                    label = { Text(mode.label) }
+                )
+            }
         }
 
         if (KeyboardSettings.themeMode == KeyboardThemeMode.CUSTOM) {
@@ -291,7 +310,10 @@ private fun ThemeSection() {
                 fontSize = 13.sp,
                 color = colors.onSurface.copy(alpha = 0.7f)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 ACCENT_SWATCHES.forEach { argb ->
                     val selected = KeyboardSettings.accentArgb == argb
                     Box(
@@ -333,14 +355,57 @@ private fun ThemeSection() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemeChip(mode: KeyboardThemeMode, label: String) {
-    FilterChip(
-        selected = KeyboardSettings.themeMode == mode,
-        onClick = { KeyboardSettings.themeMode = mode },
-        label = { Text(label) }
-    )
+private fun WallpaperSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { saveWallpaper(context, uri) }
+                if (saved) KeyboardSettings.wallpaperRevision += 1
+            }
+        }
+    }
+
+    SectionCard("Обои клавиатуры") {
+        Text(
+            text = "Фото копируется в память приложения и остаётся после перезагрузки.",
+            fontSize = 12.sp,
+            color = colors.onSurface.copy(alpha = 0.6f)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picker.launch("image/*") }) {
+                Text("Выбрать обои из галереи")
+            }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { deleteWallpaper(context) }
+                    KeyboardSettings.wallpaperRevision += 1
+                }
+            }) {
+                Text("Удалить обои")
+            }
+        }
+
+        SliderRow(
+            title = "Затемнение обоев",
+            valueText = "${KeyboardSettings.wallpaperDimPct}%",
+            value = KeyboardSettings.wallpaperDimPct.toFloat(),
+            range = 0f..90f,
+            steps = 17
+        ) { KeyboardSettings.wallpaperDimPct = ((it / 5f).roundToInt()) * 5 }
+
+        SliderRow(
+            title = "Прозрачность клавиш",
+            valueText = "${KeyboardSettings.keyOpacityPct}%",
+            value = KeyboardSettings.keyOpacityPct.toFloat(),
+            range = 20f..100f,
+            steps = 15
+        ) { KeyboardSettings.keyOpacityPct = ((it / 5f).roundToInt()) * 5 }
+    }
 }
 
 @Composable
@@ -353,6 +418,12 @@ private fun GeometrySection() {
             range = 200f..400f,
             steps = 19
         ) { KeyboardSettings.keyHeightDp = ((it / 10f).roundToInt()) * 10 }
+
+        SwitchRow(
+            title = "Постоянный ряд цифр над буквами",
+            checked = KeyboardSettings.showNumberRow,
+            onChange = { KeyboardSettings.showNumberRow = it }
+        )
 
         SliderRow(
             title = "Скругление углов",
@@ -387,7 +458,7 @@ private fun GeometrySection() {
         ) { KeyboardSettings.keyGapV = it.roundToInt() }
 
         SliderRow(
-            title = "Отступ с внизу",
+            title = "Отступ снизу",
             valueText = "${KeyboardSettings.bottomPaddingDp} dp",
             value = KeyboardSettings.bottomPaddingDp.toFloat(),
             range = 0f..40f,
@@ -417,8 +488,8 @@ private fun BehaviorSection() {
         )
         SwitchRow(
             title = "Автозамена опечаток",
-            checked = KeyboardSettings.autoCorrect,
-            onChange = { KeyboardSettings.autoCorrect = it }
+            checked = KeyboardSettings.autoReplaceEnabled,
+            onChange = { KeyboardSettings.autoReplaceEnabled = it }
         )
         SwitchRow(
             title = "Автозаглавные буквы",
