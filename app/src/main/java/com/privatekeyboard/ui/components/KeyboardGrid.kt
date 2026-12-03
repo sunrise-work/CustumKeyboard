@@ -19,6 +19,7 @@ import com.privatekeyboard.keyboard.KeyboardLayouts
 import com.privatekeyboard.keyboard.KeyboardMode
 import com.privatekeyboard.keyboard.KeyboardState
 import com.privatekeyboard.keyboard.ShiftState
+import com.privatekeyboard.settings.KeyboardSettings
 
 /** Дополнительные символы для цифр. Открываются долгим нажатием или смахиванием вверх. */
 private val DIGIT_HINTS: Map<String, List<String>> = mapOf(
@@ -35,13 +36,10 @@ private val DIGIT_HINTS: Map<String, List<String>> = mapOf(
 )
 
 /**
- * Сетка клавиш: цифровой ряд, буквенные ряды, нижний ряд с пробелом и Backspace.
+ * Сетка клавиш: цифровой ряд (по настройке), буквенные ряды, нижний ряд.
  *
  * gesturesEnabled = false отключает свайпы пробела и Backspace (режим переводчика).
  * onKeyPressed вызывается на каждое нажатие для вибрации и звука.
- *
- * Смахивание вверх по клавише с доп. символом показывает бабл с этим символом,
- * при отпускании символ вводится. Бабл не зависит от настройки предпросмотра.
  */
 @Composable
 fun KeyboardGrid(
@@ -54,6 +52,7 @@ fun KeyboardGrid(
     onKeyPressed: () -> Unit,
     gesturesEnabled: Boolean = true
 ) {
+    val holdSlide = remember { HoldSlideSession() }
     var popupModel by remember { mutableStateOf<KeyModel?>(null) }
     var popupAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var previewModel by remember { mutableStateOf<KeyModel?>(null) }
@@ -96,10 +95,42 @@ fun KeyboardGrid(
         }
     }
 
+    val closePopup: () -> Unit = {
+        holdSlide.close()
+        popupModel = null
+        popupAnchor = null
+    }
+
+    val commitChoice: (String) -> Unit = { value ->
+        val text = state.applyCase(value)
+        state.consumeOneShotShift()
+        onText(text)
+        onKeyPressed()
+    }
+
     val openPopup: (KeyModel, LayoutCoordinates) -> Unit = { model, coords ->
         hidePreview()
         popupModel = model
         popupAnchor = coords
+        holdSlide.open(model.popups)
+    }
+
+    /**
+     * Палец отпущен после удержания.
+     * - Палец сдвинули и он над вариантом: вставляем вариант, меню закрываем.
+     * - Палец сдвинули за пределы меню: отмена, меню закрываем.
+     * - Палец не двигали: меню остаётся, его можно выбрать тапом.
+     */
+    val onHoldRelease: () -> Unit = {
+        val chosen = holdSlide.selectedOnRelease()
+        when {
+            chosen != null -> {
+                closePopup()
+                commitChoice(chosen)
+            }
+            holdSlide.moved -> closePopup()
+            else -> Unit
+        }
     }
 
     val onFlickChange: (KeyModel, LayoutCoordinates, Boolean) -> Unit = { model, coords, active ->
@@ -112,24 +143,25 @@ fun KeyboardGrid(
         }
     }
 
-    val onFlickCommit: (String) -> Unit = { value ->
-        onText(value)
-        onKeyPressed()
-    }
+    val onFlickCommit: (String) -> Unit = { value -> commitChoice(value) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                digits.forEach { model ->
-                    KeyButton(
-                        model = model,
-                        onTap = { handle(model) },
-                        onLongPress = openPopup,
-                        onPreviewStart = showPreview,
-                        onPreviewEnd = hidePreview,
-                        onFlickChange = onFlickChange,
-                        onFlickCommit = onFlickCommit
-                    )
+            if (KeyboardSettings.showNumberRow) {
+                Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    digits.forEach { model ->
+                        KeyButton(
+                            model = model,
+                            onTap = { handle(model) },
+                            onLongPress = openPopup,
+                            onPreviewStart = showPreview,
+                            onPreviewEnd = hidePreview,
+                            onFlickChange = onFlickChange,
+                            onFlickCommit = onFlickCommit,
+                            holdSlide = holdSlide,
+                            onHoldRelease = onHoldRelease
+                        )
+                    }
                 }
             }
 
@@ -144,7 +176,9 @@ fun KeyboardGrid(
                             onPreviewStart = showPreview,
                             onPreviewEnd = hidePreview,
                             onFlickChange = onFlickChange,
-                            onFlickCommit = onFlickCommit
+                            onFlickCommit = onFlickCommit,
+                            holdSlide = holdSlide,
+                            onHoldRelease = onHoldRelease
                         )
                     }
                 }
@@ -184,7 +218,8 @@ fun KeyboardGrid(
         }
     }
 
-    // Бабл: сначала смахивание (показывает доп. символ), затем обычный предпросмотр.
+    // Бабл: сначала смахивание (доп. символ), затем обычный предпросмотр.
+    // Пока открыто меню доп. символов, бабл не показывается.
     val flick = flickText
     val flickPos = flickAnchor
     val preview = previewModel
@@ -202,20 +237,16 @@ fun KeyboardGrid(
 
     val current = popupModel
     val anchor = popupAnchor
-    if (current != null && anchor != null && current.popups.isNotEmpty()) {
+    if (current != null && anchor != null && holdSlide.isOpen) {
         KeyPopup(
             options = current.popups,
             anchor = anchor,
+            session = holdSlide,
             onSelect = { chosen ->
-                onText(state.applyCase(chosen))
-                onKeyPressed()
-                popupModel = null
-                popupAnchor = null
+                closePopup()
+                commitChoice(chosen)
             },
-            onDismiss = {
-                popupModel = null
-                popupAnchor = null
-            }
+            onDismiss = closePopup
         )
     }
 }
