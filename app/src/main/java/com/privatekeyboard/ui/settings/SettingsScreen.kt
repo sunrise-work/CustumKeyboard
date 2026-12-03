@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,16 +60,11 @@ import com.privatekeyboard.toolbar.ToolbarConfig
 import com.privatekeyboard.ui.components.KeyFace
 import com.privatekeyboard.ui.components.SuggestionBar
 import com.privatekeyboard.ui.theme.KeyboardThemeMode
+import com.privatekeyboard.ui.theme.ThemePalettes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
-
-/** Палитра акцентных цветов для режима «Свой цвет». */
-private val ACCENT_SWATCHES: List<Int> = listOf(
-    0xFF3D5AFE, 0xFF1E88E5, 0xFF00897B, 0xFF43A047, 0xFFFFCC00,
-    0xFFFB8C00, 0xFFE53935, 0xFFEC407A, 0xFF8E24AA, 0xFF6D4C41
-).map { it.toInt() }
 
 /** Экран настроек: живое превью сверху, секции с настройками снизу. */
 @Composable
@@ -306,31 +301,7 @@ private fun ThemeSection() {
         }
 
         if (KeyboardSettings.themeMode == KeyboardThemeMode.CUSTOM) {
-            Text(
-                text = "Акцентный цвет",
-                fontSize = 13.sp,
-                color = colors.onSurface.copy(alpha = 0.7f)
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ACCENT_SWATCHES.forEach { argb ->
-                    val selected = KeyboardSettings.accentArgb == argb
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(
-                                width = if (selected) 3.dp else 0.dp,
-                                color = colors.onSurface,
-                                shape = CircleShape
-                            )
-                            .clickable { KeyboardSettings.accentArgb = argb }
-                    )
-                }
-            }
+            CustomThemeBuilder()
         }
 
         Text(
@@ -352,6 +323,93 @@ private fun ThemeSection() {
                 onClick = { KeyboardSettings.keyStyle = KeyStyle.FLAT },
                 label = { Text("Плоский контур") }
             )
+        }
+    }
+}
+
+/** Конструктор своей темы: пять ролей цветов, у каждой 14 готовых оттенков. */
+@Composable
+private fun CustomThemeBuilder() {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text = "Цвета своей темы. Превью выше обновляется сразу.",
+        fontSize = 12.sp,
+        color = colors.onSurface.copy(alpha = 0.6f)
+    )
+    PaletteRow(
+        title = "Фон клавиатуры",
+        selected = KeyboardSettings.customBgArgb,
+        options = ThemePalettes.background,
+        onPick = { KeyboardSettings.customBgArgb = it }
+    )
+    PaletteRow(
+        title = "Обычные клавиши",
+        selected = KeyboardSettings.customKeyBgArgb,
+        options = ThemePalettes.keyBackground,
+        onPick = { KeyboardSettings.customKeyBgArgb = it }
+    )
+    PaletteRow(
+        title = "Функциональные клавиши",
+        selected = KeyboardSettings.customSpecialKeyBgArgb,
+        options = ThemePalettes.specialKeyBackground,
+        onPick = { KeyboardSettings.customSpecialKeyBgArgb = it }
+    )
+    PaletteRow(
+        title = "Текст и иконки",
+        selected = KeyboardSettings.customTextArgb,
+        options = ThemePalettes.text,
+        onPick = { KeyboardSettings.customTextArgb = it }
+    )
+    PaletteRow(
+        title = "Акцент (Shift, шлейф свайпа)",
+        selected = KeyboardSettings.customAccentArgb,
+        options = ThemePalettes.accent,
+        onPick = { KeyboardSettings.customAccentArgb = it }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PaletteRow(
+    title: String,
+    selected: Int,
+    options: List<Int>,
+    onPick: (Int) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                fontSize = 13.sp,
+                color = colors.onSurface
+            )
+            Text(
+                text = ThemePalettes.hex(selected),
+                fontSize = 12.sp,
+                color = colors.onSurface.copy(alpha = 0.7f)
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { argb ->
+                val isSelected = argb == selected
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .border(
+                            width = if (isSelected) 3.dp else 1.dp,
+                            color = if (isSelected) colors.primary else colors.outline.copy(alpha = 0.4f),
+                            shape = CircleShape
+                        )
+                        .clickable { onPick(argb) }
+                )
+            }
         }
     }
 }
@@ -486,6 +544,11 @@ private fun BehaviorSection() {
             title = "Панель подсказок слов",
             checked = KeyboardSettings.suggestionsEnabled,
             onChange = { KeyboardSettings.suggestionsEnabled = it }
+        )
+        SwitchRow(
+            title = "Свайп-ввод слов (провести по буквам)",
+            checked = KeyboardSettings.swipeTypingEnabled,
+            onChange = { KeyboardSettings.swipeTypingEnabled = it }
         )
         SwitchRow(
             title = "Автозамена опечаток",
