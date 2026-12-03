@@ -5,20 +5,17 @@ import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.privatekeyboard.keyboard.KeyboardLanguage
 import com.privatekeyboard.keyboard.KeyboardState
 import com.privatekeyboard.settings.KeyboardSettings
 
 /**
- * Состояние полосы подсказок и автозамены.
+ * Состояние полосы подсказок, автозамены и вставки свайп-ввода.
  *
- * Режим слова: слева набранное слово как есть, в центре основной вариант,
- * справа второй вариант. Режим знаков: полоса показывает знаки препинания.
- *
- * Автозамена по пробелу срабатывает только когда:
- * - включена настройка autoReplaceEnabled;
- * - слово от 3 букв и его нет в словаре (engine.isKnown);
- * - найдено исправление на одну правку (вставка, удаление, замена или перестановка).
- * Backspace в течение 2 секунд после автозамены возвращает исходное слово.
+ * Режим слова: слева набранное слово, в центре основной вариант, справа второй.
+ * Режим знаков: полоса показывает знаки препинания.
+ * Режим свайпа: после вставки слова свайпом полоса показывает альтернативы, пока
+ * вставленный текст стоит перед курсором.
  */
 class SuggestionController(
     private val engine: WordEngine,
@@ -27,17 +24,24 @@ class SuggestionController(
 ) {
 
     companion object {
-        /** Знаки, которые показываются, когда слово не вводится. */
         val PUNCTUATION: List<String> = listOf(",", ".", "!", "?", ":", ";")
         private const val CONTEXT_CHARS = 64
         private const val UNDO_WINDOW_MS = 2000L
         private const val MIN_AUTOREPLACE_LENGTH = 3
     }
 
-    /** Последняя автозамена: что было набрано и на что заменено. */
+    /** Движок свайп-ввода использует тот же словарь, что и подсказки. */
+    val swipe = SwipeTypingEngine(engine)
+
     private data class AutoReplace(val original: String, val replacement: String, val at: Long)
 
     private var lastAutoReplace: AutoReplace? = null
+
+    /** Точный текст, вставленный свайпом, включая пробелы по краям. */
+    private var swipeInserted: String? = null
+    private var swipeBest: String? = null
+    private var swipeAlternatives: List<String> = emptyList()
+    private var swipeCapitalized = false
 
     var items by mutableStateOf<List<String>>(emptyList())
         private set
@@ -61,6 +65,11 @@ class SuggestionController(
             return
         }
 
+        if (activeSwipeText() != null) {
+            showSwipeItems()
+            return
+        }
+
         val word = currentWord()
         if (word.isEmpty()) {
             punctuationMode = true
@@ -78,11 +87,47 @@ class SuggestionController(
         primaryIndex = 1
     }
 
-    /** Выбор варианта. В режиме знаков вставляется знак, в режиме слова слово заменяется с пробелом. */
+    /**
+     * Вставляет слово, распознанное свайпом. Возвращает false, если подходящего слова нет.
+     * capitalize — учитывает Shift и автозаглавную букву.
+     */
+    fun commitSwipe(result: SwipeResult, capitalize: Boolean): Boolean {
+        val ic = connection() ?: return false
+        val best = result.best ?: return false
+        lastAutoReplace = null
+
+        val word = if (capitalize) best.replaceFirstChar { it.uppercaseChar() } else best
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val lead = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+        val inserted = "$lead$word "
+
+        ic.commitText(inserted, 1)
+        engine.learn(best, state.language)
+
+        swipeInserted = inserted
+        swipeBest = best
+        swipeAlternatives = result.alternatives
+        swipeCapitalized = capitalize
+        showSwipeItems()
+        return true
+    }
+
+    /** Выбор варианта. В режиме знаков вставляется знак, после свайпа слово заменяется, иначе набранное слово заменяется выбранным. */
     fun pick(index: Int) {
         val ic = connection() ?: return
         val chosen = items.getOrNull(index) ?: return
         lastAutoReplace = null
+
+        val inserted = activeSwipeText()
+        if (inserted != null) {
+            val lead = if (inserted.startsWith(" ")) " " else ""
+            ic.deleteSurroundingText(inserted.length, 0)
+            ic.commitText("$lead$chosen ", 1)
+            clearSwipe()
+            engine.learn(chosen, state.language)
+            refresh()
+            return
+        }
 
         if (punctuationMode) {
             ic.commitText(chosen, 1)
@@ -104,6 +149,7 @@ class SuggestionController(
         val lang = state.language
         val word = currentWord()
         lastAutoReplace = null
+        clearSwipe()
 
         if (word.isNotEmpty()) {
             val fix = autoReplacementFor(word, lang)
@@ -142,16 +188,44 @@ class SuggestionController(
         return true
     }
 
-    /** Сбрасывает возможность отмены. Вызывается при любом обычном вводе. */
+    /** Сбрасывает отмену автозамены и состояние свайпа. Вызывается при любом обычном вводе. */
     fun clearUndo() {
         lastAutoReplace = null
+        clearSwipe()
     }
 
-    /**
-     * Исправление для автозамены. Только точное исправление на одну правку.
-     * Слово, которое уже есть в словаре, не заменяется.
-     */
-    private fun autoReplacementFor(word: String, lang: com.privatekeyboard.keyboard.KeyboardLanguage): String? {
+    /** Текст последней вставки свайпом, если он всё ещё стоит перед курсором. */
+    private fun activeSwipeText(): String? {
+        val inserted = swipeInserted ?: return null
+        val before = connection()?.getTextBeforeCursor(inserted.length, 0)?.toString()
+        return if (before == inserted) inserted else null
+    }
+
+    /** Альтернативы свайпа: слева и справа, основной вариант в центре. */
+    private fun showSwipeItems() {
+        val best = swipeBest ?: return
+        val cased: (String) -> String = { word ->
+            if (swipeCapitalized) word.replaceFirstChar { it.uppercaseChar() } else word
+        }
+        val bestCased = cased(best)
+        val list = ArrayList<String>(3)
+        swipeAlternatives.getOrNull(0)?.let { list.add(cased(it)) }
+        list.add(bestCased)
+        swipeAlternatives.getOrNull(1)?.let { list.add(cased(it)) }
+
+        items = list
+        primaryIndex = list.indexOf(bestCased)
+        punctuationMode = false
+    }
+
+    private fun clearSwipe() {
+        swipeInserted = null
+        swipeBest = null
+        swipeAlternatives = emptyList()
+    }
+
+    /** Исправление для автозамены: только точное исправление на одну правку. Слово из словаря не меняется. */
+    private fun autoReplacementFor(word: String, lang: KeyboardLanguage): String? {
         if (!KeyboardSettings.autoReplaceEnabled) return null
         if (word.length < MIN_AUTOREPLACE_LENGTH) return null
         if (engine.isKnown(word, lang)) return null
