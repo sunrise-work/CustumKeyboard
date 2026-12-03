@@ -66,6 +66,34 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+/**
+ * Общая палитра для всех ролей своей темы: белые, радуга и тёмные тона.
+ * К ней добавляются прежние оттенки из ThemePalettes, повторы убираются.
+ */
+private val SHARED_PALETTE: List<Int> = listOf(
+    // Белые и светло-серые
+    0xFFFFFFFF, 0xFFF8F9FA, 0xFFFAF5EE, 0xFFEAECEF, 0xFFD1D5DB,
+    // Красный
+    0xFFEF4444, 0xFF991B1B,
+    // Оранжевый
+    0xFFF97316, 0xFFEA580C,
+    // Желтый
+    0xFFEAB308, 0xFFFACC15,
+    // Зеленый
+    0xFF22C55E, 0xFF166534,
+    // Голубой
+    0xFF06B6D4, 0xFF38BDF8,
+    // Синий
+    0xFF3B82F6, 0xFF1E3A8A,
+    // Фиолетовый
+    0xFF8B5CF6, 0xFF581C87,
+    // Тёмные классические
+    0xFF000000, 0xFF18181B, 0xFF27272A
+).map { it.toInt() }
+
+/** Палитра роли: новые цвета первыми, затем прежние оттенки. */
+private fun paletteFor(previous: List<Int>): List<Int> = (SHARED_PALETTE + previous).distinct()
+
 /** Экран настроек: живое превью сверху, секции с настройками снизу. */
 @Composable
 fun SettingsScreen(toolbarConfig: ToolbarConfig) {
@@ -327,7 +355,7 @@ private fun ThemeSection() {
     }
 }
 
-/** Конструктор своей темы: пять ролей цветов, у каждой 14 готовых оттенков. */
+/** Конструктор своей темы: пять ролей цветов, у каждой общая расширенная палитра. */
 @Composable
 private fun CustomThemeBuilder() {
     val colors = MaterialTheme.colorScheme
@@ -339,35 +367,39 @@ private fun CustomThemeBuilder() {
     PaletteRow(
         title = "Фон клавиатуры",
         selected = KeyboardSettings.customBgArgb,
-        options = ThemePalettes.background,
+        options = paletteFor(ThemePalettes.background),
         onPick = { KeyboardSettings.customBgArgb = it }
     )
     PaletteRow(
         title = "Обычные клавиши",
         selected = KeyboardSettings.customKeyBgArgb,
-        options = ThemePalettes.keyBackground,
+        options = paletteFor(ThemePalettes.keyBackground),
         onPick = { KeyboardSettings.customKeyBgArgb = it }
     )
     PaletteRow(
-        title = "Функциональные клавиши",
+        title = "Системные клавиши",
         selected = KeyboardSettings.customSpecialKeyBgArgb,
-        options = ThemePalettes.specialKeyBackground,
+        options = paletteFor(ThemePalettes.specialKeyBackground),
         onPick = { KeyboardSettings.customSpecialKeyBgArgb = it }
     )
     PaletteRow(
         title = "Текст и иконки",
         selected = KeyboardSettings.customTextArgb,
-        options = ThemePalettes.text,
+        options = paletteFor(ThemePalettes.text),
         onPick = { KeyboardSettings.customTextArgb = it }
     )
     PaletteRow(
         title = "Акцент (Shift, шлейф свайпа)",
         selected = KeyboardSettings.customAccentArgb,
-        options = ThemePalettes.accent,
+        options = paletteFor(ThemePalettes.accent),
         onPick = { KeyboardSettings.customAccentArgb = it }
     )
 }
 
+/**
+ * Одна строка палитры: название, HEX выбранного цвета и кружки.
+ * Кружки переносятся на новые строки через FlowRow. Выбранный кружок обведён рамкой акцента.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PaletteRow(
@@ -399,7 +431,7 @@ private fun PaletteRow(
                 val isSelected = argb == selected
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(Color(argb))
                         .border(
