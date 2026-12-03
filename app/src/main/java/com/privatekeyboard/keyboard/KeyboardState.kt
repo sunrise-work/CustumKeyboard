@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** Панель, которая заменяет сетку клавиш. KEYS — обычная сетка. EDITOR не заменяет сетку: см. isEditorBarVisible. */
-enum class KeyboardPanel { KEYS, EDITOR, CLIPBOARD, TRANSLATOR, TOOLBAR_CONFIG }
+enum class KeyboardPanel { KEYS, EDITOR, CLIPBOARD, TRANSLATOR, TOOLBAR_CONFIG, EMOJI }
 
 class KeyboardState {
 
