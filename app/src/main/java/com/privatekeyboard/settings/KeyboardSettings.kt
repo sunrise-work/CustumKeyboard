@@ -87,7 +87,7 @@ object KeyboardSettings {
     var fontSizeSp: Int by reg(intPref("font_size", 18, 12, 26))
     var showKeyHints: Boolean by reg(boolPref("show_hints", true))
     var bottomPaddingDp: Int by reg(intPref("bottom_padding", 12, 0, 40))
-    /** Постоянный верхний ряд цифр над буквами. Сеттер setShowNumberRow генерируется автоматически. */
+    /** Постоянный верхний ряд цифр над буквами. */
     var showNumberRow: Boolean by reg(boolPref("show_number_row", true))
     /** Прозрачность клавиш в процентах: 20..100. */
     var keyOpacityPct: Int by reg(intPref("key_opacity", 100, 20, 100))
@@ -99,8 +99,14 @@ object KeyboardSettings {
     // Ввод и поведение
     var previewEnabled: Boolean by reg(boolPref("preview", true))
     var suggestionsEnabled: Boolean by reg(boolPref("suggestions", true))
-    /** Автозамена опечаток по пробелу. Ключ совпадает со старым autoCorrect, значения сохраняются. */
+    /** Автозамена опечаток по пробелу. */
     var autoReplaceEnabled: Boolean by reg(boolPref("autocorrect", true))
+    /** Алиас для совместимости с SettingsScreen. */
+    var autoCorrect: Boolean
+        get() = autoReplaceEnabled
+        set(value) {
+            autoReplaceEnabled = value
+        }
     var autoCapitalize: Boolean by reg(boolPref("autocapitalize", true))
     var doubleSpacePeriod: Boolean by reg(boolPref("double_space_period", true))
     var longPressMs: Int by reg(intPref("long_press_ms", 250, 150, 500))
