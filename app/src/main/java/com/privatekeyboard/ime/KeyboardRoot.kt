@@ -2,6 +2,8 @@ package com.privatekeyboard.ime
 
 import android.content.ClipboardManager
 import android.view.inputmethod.InputConnection
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -11,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -29,6 +34,7 @@ import com.privatekeyboard.keyboard.KeyboardState
 import com.privatekeyboard.keyboard.SmartInput
 import com.privatekeyboard.settings.Haptics
 import com.privatekeyboard.settings.KeyboardSettings
+import com.privatekeyboard.settings.decodeWallpaper
 import com.privatekeyboard.suggest.SuggestionController
 import com.privatekeyboard.toolbar.ToolbarButton
 import com.privatekeyboard.toolbar.ToolbarConfig
@@ -42,20 +48,21 @@ import com.privatekeyboard.ui.components.SUGGESTION_BAR_HEIGHT
 import com.privatekeyboard.ui.components.SuggestionBar
 import com.privatekeyboard.ui.components.TranslatorPanel
 import com.privatekeyboard.ui.theme.KeyboardTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Высота блока переводчика над сеткой клавиш. */
 private val TRANSLATOR_PANEL_HEIGHT: Dp = 240.dp
 
+/** Коэффициент высоты клавиш без ряда цифр: клавиатура становится компактнее. */
+private const val COMPACT_FACTOR = 0.8f
+
 /**
- * Корень клавиатуры. Компоновка сверху вниз: панель инструментов (44 dp),
- * переводчик (только когда открыт), полоса подсказок (36 dp), сетка клавиш,
- * отступ снизу.
+ * Корень клавиатуры. Сверху вниз: панель инструментов, переводчик (если открыт),
+ * полоса подсказок, сетка клавиш, отступ снизу.
  *
- * Высота окна считается явно: keyHeightDp + полоса + переводчик + отступ снизу.
- * Сетка занимает остаток через weight, поэтому пустых зазоров не остаётся.
- *
- * Отступ снизу = высота навигационной панели из WindowInsets + bottomPaddingDp.
- * Если в IME-окне системные insets недоступны, остаётся только bottomPaddingDp.
+ * Фон: цвет темы. Если выбраны обои, поверх фона рисуется изображение
+ * с обрезкой по центру и слой затемнения.
  */
 @Composable
 fun KeyboardRoot(
@@ -79,6 +86,12 @@ fun KeyboardRoot(
         onDispose { translator.close() }
     }
 
+    // Обои перечитываются при каждом изменении wallpaperRevision (установка или сброс).
+    val wallpaperRevision = KeyboardSettings.wallpaperRevision
+    val wallpaper: ImageBitmap? by produceState<ImageBitmap?>(null, wallpaperRevision) {
+        value = withContext(Dispatchers.IO) { decodeWallpaper(context) }
+    }
+
     val translatorOpen = state.panel == KeyboardPanel.TRANSLATOR
     val barVisible = !translatorOpen &&
         state.panel == KeyboardPanel.KEYS &&
@@ -87,7 +100,13 @@ fun KeyboardRoot(
     val navBottom: Dp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
     val bottomInset: Dp = navBottom + KeyboardSettings.bottomPaddingDp.dp
 
-    val totalHeight: Dp = KeyboardSettings.keyHeightDp.dp +
+    val keysHeight: Dp = if (KeyboardSettings.showNumberRow) {
+        KeyboardSettings.keyHeightDp.dp
+    } else {
+        (KeyboardSettings.keyHeightDp * COMPACT_FACTOR).dp
+    }
+
+    val totalHeight: Dp = keysHeight +
         (if (translatorOpen) TRANSLATOR_PANEL_HEIGHT else 0.dp) +
         (if (barVisible) SUGGESTION_BAR_HEIGHT else 0.dp) +
         bottomInset
@@ -111,12 +130,26 @@ fun KeyboardRoot(
         mode = KeyboardSettings.themeMode,
         accent = Color(KeyboardSettings.accentArgb)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(totalHeight),
-            color = MaterialTheme.colorScheme.background
+                .height(totalHeight)
+                .background(MaterialTheme.colorScheme.background)
         ) {
+            wallpaper?.let { bitmap ->
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = KeyboardSettings.wallpaperDimPct / 100f))
+                )
+            }
+
             Column(modifier = Modifier.fillMaxSize()) {
                 KeyboardToolbar(
                     config = toolbarConfig,
@@ -194,9 +227,9 @@ fun KeyboardRoot(
                                     state.closePanel()
                                 }
                             )
-                            // Переводчик открывается через верхний блок выше.
+                            // Переводчик показывается в верхнем блоке выше.
                             KeyboardPanel.TRANSLATOR -> Unit
-                            // Настройки открываются через Activity, не через панель.
+                            // Настройки открываются через Activity.
                             KeyboardPanel.TOOLBAR_CONFIG -> Unit
                         }
                     }
