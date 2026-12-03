@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Панель, которая занимает область под Toolbar. KEYS — обычная сетка клавиш. */
+/** Панель, которая заменяет сетку клавиш. KEYS — обычная сетка. EDITOR не заменяет сетку: см. isEditorBarVisible. */
 enum class KeyboardPanel { KEYS, EDITOR, CLIPBOARD, TRANSLATOR, TOOLBAR_CONFIG }
 
 class KeyboardState {
@@ -19,6 +19,13 @@ class KeyboardState {
         private set
 
     var panel by mutableStateOf(KeyboardPanel.KEYS)
+        private set
+
+    /**
+     * Полоса редактора над сеткой. По умолчанию включена. Не сбрасывается
+     * при закрытии буфера обмена или переводчика: скрыть её может только пользователь.
+     */
+    var isEditorBarVisible by mutableStateOf(true)
         private set
 
     fun toggleLanguage() {
@@ -57,11 +64,17 @@ class KeyboardState {
     fun applyCase(value: String): String =
         if (shift != ShiftState.OFF) value.uppercase() else value
 
-    /** Повторное нажатие на активную панель возвращает к клавишам. */
+    /** Переключает полосу редактора. Вызывается кнопкой карандаша на верхней панели. */
+    fun toggleEditorBar() {
+        isEditorBarVisible = !isEditorBarVisible
+    }
+
+    /** Повторное нажатие на активную панель возвращает к клавишам. Полоса редактора не затрагивается. */
     fun togglePanel(target: KeyboardPanel) {
         panel = if (panel == target) KeyboardPanel.KEYS else target
     }
 
+    /** Закрывает панель, но полоса редактора остаётся как была. */
     fun closePanel() {
         panel = KeyboardPanel.KEYS
     }
