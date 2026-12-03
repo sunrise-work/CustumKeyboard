@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,11 +48,14 @@ private const val HOLD_DELAY_MS = 350L
 /** Интервал между символами при непрерывном удалении. */
 private const val REPEAT_INTERVAL_MS = 50L
 
-/** Порог в dp, после которого касание считается горизонтальным свайпом. */
+/** Порог в dp, после которого касание считается горизонтальным свайпом (пробел, Backspace). */
 private const val SWIPE_SLOP_DP = 12
 
 /** Порог в dp для смахивания вверх по клавише с дополнительным символом. */
 private const val FLICK_THRESHOLD_DP = 24
+
+/** Порог в dp, после которого горизонтальное движение по букве становится свайп-вводом слова. */
+private const val SWIPE_TYPING_SLOP_DP = 28
 
 private class CoordsHolder {
     var value: LayoutCoordinates? = null
@@ -71,7 +75,10 @@ private class KeyCallbacks(
     val onDragEnd: (() -> Unit)?,
     val flickValue: String?,
     val onFlickChange: ((Boolean) -> Unit)?,
-    val onFlickCommit: ((String) -> Unit)?
+    val onFlickCommit: ((String) -> Unit)?,
+    val onSwipeStart: ((Offset) -> Unit)?,
+    val onSwipeMove: ((Offset) -> Unit)?,
+    val onSwipeEnd: (() -> Unit)?
 )
 
 /**
@@ -79,10 +86,14 @@ private class KeyCallbacks(
  *
  * - Текстовые клавиши: бабл при касании, тап вводит символ.
  * - Долгое нажатие открывает меню доп. символов. Палец можно не отпускать:
- *   сдвиг по горизонтали подсвечивает вариант, отпускание вставляет его.
+ *   сдвиг по горизонтали выбирает вариант, отпускание вставляет его.
  * - Смахивание вверх: бабл с первым доп. символом, при отпускании он вводится.
- * - Backspace: тап, удержание повторяет удаление, свайп удаляет слова.
+ * - Горизонтальный сдвиг по букве (если включён свайп-ввод): жест передаётся
+ *   в onSwipe*, сетка рисует шлейф и подбирает слово.
+ * - Backspace: тап удаляет символ, удержание повторяет удаление, свайп удаляет слова.
  * - Пробел: тап вставляет пробел, свайп двигает курсор.
+ *
+ * Координаты жестов для onSwipe* — экранные.
  */
 @Composable
 fun RowScope.KeyButton(
@@ -96,6 +107,10 @@ fun RowScope.KeyButton(
     onFlickCommit: ((String) -> Unit)? = null,
     holdSlide: HoldSlideSession? = null,
     onHoldRelease: (() -> Unit)? = null,
+    onPositioned: ((LayoutCoordinates) -> Unit)? = null,
+    onSwipeStart: ((Offset) -> Unit)? = null,
+    onSwipeMove: ((Offset) -> Unit)? = null,
+    onSwipeEnd: (() -> Unit)? = null,
     onDragStart: ((Float) -> Unit)? = null,
     onDrag: ((Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
@@ -103,38 +118,49 @@ fun RowScope.KeyButton(
     val coords = remember { CoordsHolder() }
     val isRepeatKey = model.action == KeyAction.Backspace
     val isTextKey = model.action is KeyAction.Text
-
-    val longPress = onLongPress
-    val previewStart = onPreviewStart
-    val flickChange = onFlickChange
-    val flickValue = if (isTextKey && onFlickCommit != null) model.popups.firstOrNull() else null
     val session = holdSlide
     val holdEnabled = session != null && isTextKey && model.popups.isNotEmpty()
+    val flickValue = if (isTextKey && onFlickCommit != null) model.popups.firstOrNull() else null
 
-    val holdStart: ((Float) -> Unit)? = if (holdEnabled && session != null) { localX ->
-        coords.value?.let { session.start(it.positionOnScreen().x + localX) }
-    } else {
-        null
+    val toScreen: (Offset) -> Offset = { local ->
+        coords.value?.positionOnScreen()?.plus(local) ?: local
     }
 
-    val holdMove: ((Float) -> Unit)? = if (holdEnabled && session != null) { localX ->
-        coords.value?.let { session.moveTo(it.positionOnScreen().x + localX) }
-    } else {
-        null
+    val holdStartLocal: (Float) -> Unit = { localX ->
+        val c = coords.value
+        if (c != null && session != null) session.start(c.positionOnScreen().x + localX)
+    }
+    val holdMoveLocal: (Float) -> Unit = { localX ->
+        val c = coords.value
+        if (c != null && session != null) session.moveTo(c.positionOnScreen().x + localX)
+    }
+    val longPressLocal: () -> Unit = {
+        val c = coords.value
+        if (c != null && onLongPress != null) onLongPress(model, c)
+    }
+    val previewLocal: () -> Unit = {
+        val c = coords.value
+        if (c != null && onPreviewStart != null) onPreviewStart(model, c)
+    }
+    val flickChangeLocal: (Boolean) -> Unit = { active ->
+        val c = coords.value
+        if (c != null && onFlickChange != null) onFlickChange(model, c, active)
+    }
+    val swipeStartLocal: (Offset) -> Unit = { local ->
+        onSwipeStart?.invoke(toScreen(local))
+    }
+    val swipeMoveLocal: (Offset) -> Unit = { local ->
+        onSwipeMove?.invoke(toScreen(local))
     }
 
     val callbacks = KeyCallbacks(
         onTap = onTap,
-        onLongPress = if (longPress != null && model.popups.isNotEmpty()) {
-            { coords.value?.let { longPress(model, it) }; Unit }
-        } else {
-            null
-        },
-        onHoldStart = holdStart,
-        onHoldMove = holdMove,
+        onLongPress = if (onLongPress != null && model.popups.isNotEmpty()) longPressLocal else null,
+        onHoldStart = if (holdEnabled) holdStartLocal else null,
+        onHoldMove = if (holdEnabled) holdMoveLocal else null,
         onHoldRelease = if (holdEnabled) onHoldRelease else null,
-        onPressStart = if (previewStart != null && isTextKey && KeyboardSettings.previewEnabled) {
-            { coords.value?.let { previewStart(model, it) }; Unit }
+        onPressStart = if (onPreviewStart != null && isTextKey && KeyboardSettings.previewEnabled) {
+            previewLocal
         } else {
             null
         },
@@ -143,12 +169,11 @@ fun RowScope.KeyButton(
         onDrag = onDrag,
         onDragEnd = onDragEnd,
         flickValue = flickValue,
-        onFlickChange = if (flickChange != null && flickValue != null) {
-            { active: Boolean -> coords.value?.let { flickChange(model, it, active) }; Unit }
-        } else {
-            null
-        },
-        onFlickCommit = onFlickCommit
+        onFlickChange = if (onFlickChange != null && flickValue != null) flickChangeLocal else null,
+        onFlickCommit = onFlickCommit,
+        onSwipeStart = if (onSwipeStart != null && isTextKey) swipeStartLocal else null,
+        onSwipeMove = if (onSwipeMove != null && isTextKey) swipeMoveLocal else null,
+        onSwipeEnd = if (onSwipeEnd != null && isTextKey) onSwipeEnd else null
     )
     val callbacksState = rememberUpdatedState(callbacks)
 
@@ -158,7 +183,7 @@ fun RowScope.KeyButton(
         isTextKey -> colors.surface
         else -> colors.surfaceVariant
     }
-    val textColor = if (isActive) Color.White else colors.onSurface
+    val textColor = if (isActive) colors.onPrimary else colors.onSurface
     val hint = if (KeyboardSettings.showKeyHints) model.popups.firstOrNull() else null
 
     Box(
@@ -169,7 +194,10 @@ fun RowScope.KeyButton(
                 horizontal = KeyboardSettings.keyGapH.dp,
                 vertical = KeyboardSettings.keyGapV.dp
             )
-            .onGloballyPositioned { coords.value = it }
+            .onGloballyPositioned { c ->
+                coords.value = c
+                onPositioned?.invoke(c)
+            }
             .pointerInput(model.label) {
                 handleKeyGestures(
                     callbacks = callbacksState,
@@ -238,10 +266,11 @@ fun KeyFace(
 }
 
 /**
- * Один жест на клавишу. Все решения принимаются здесь.
- *
- * После срабатывания долгого нажатия палец больше не считается тапом:
- * движения передаются в onHoldMove, а отпускание — в onHoldRelease.
+ * Один жест на клавишу. Порядок решений:
+ * 1) после долгого нажатия палец управляет выбором в меню (onHoldMove / onHoldRelease);
+ * 2) после смахивания вверх палец ничего не меняет;
+ * 3) горизонтальный сдвиг по букве запускает свайп-ввод (onSwipe*);
+ * 4) горизонтальный сдвиг по пробелу или Backspace двигает курсор или удаляет слово.
  */
 private suspend fun PointerInputScope.handleKeyGestures(
     callbacks: State<KeyCallbacks>,
@@ -250,6 +279,7 @@ private suspend fun PointerInputScope.handleKeyGestures(
 ) {
     val slop = SWIPE_SLOP_DP.dp.toPx()
     val flickSlop = FLICK_THRESHOLD_DP.dp.toPx()
+    val typingSlop = SWIPE_TYPING_SLOP_DP.dp.toPx()
 
     coroutineScope {
         val scope = this
@@ -260,11 +290,14 @@ private suspend fun PointerInputScope.handleKeyGestures(
             val onDrag = cb.onDrag
             val onDragEnd = cb.onDragEnd
             val flickValue = cb.flickValue
+            val onSwipeStart = cb.onSwipeStart
+            val onSwipeMove = cb.onSwipeMove
 
             cb.onPressStart?.invoke()
 
             var dragging = false
             var flicking = false
+            var swiping = false
             var longFired = false
             var repeated = false
 
@@ -296,7 +329,13 @@ private suspend fun PointerInputScope.handleKeyGestures(
                 if (!change.pressed) break
 
                 if (longFired) {
-                    cb.onHoldMove?.invoke(change.position.x + 0f)
+                    cb.onHoldMove?.invoke(change.position.x)
+                    change.consume()
+                    continue
+                }
+
+                if (swiping) {
+                    onSwipeMove?.invoke(change.position)
                     change.consume()
                     continue
                 }
@@ -321,6 +360,17 @@ private suspend fun PointerInputScope.handleKeyGestures(
                     continue
                 }
 
+                if (!dragging && onSwipeStart != null && abs(dx) > typingSlop && abs(dx) > abs(dy)) {
+                    swiping = true
+                    longJob?.cancel()
+                    repeatJob?.cancel()
+                    cb.onPressEnd?.invoke()
+                    onSwipeStart(down.position)
+                    onSwipeMove?.invoke(change.position)
+                    change.consume()
+                    continue
+                }
+
                 if (!dragging && onDragStart != null && abs(dx) > slop) {
                     dragging = true
                     longJob?.cancel()
@@ -338,6 +388,7 @@ private suspend fun PointerInputScope.handleKeyGestures(
             cb.onPressEnd?.invoke()
 
             when {
+                swiping -> cb.onSwipeEnd?.invoke()
                 flicking -> {
                     cb.onFlickChange?.invoke(false)
                     flickValue?.let { cb.onFlickCommit?.invoke(it) }
