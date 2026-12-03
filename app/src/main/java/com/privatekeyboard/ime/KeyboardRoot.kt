@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -39,7 +40,6 @@ import com.privatekeyboard.suggest.SuggestionController
 import com.privatekeyboard.toolbar.ToolbarButton
 import com.privatekeyboard.toolbar.ToolbarConfig
 import com.privatekeyboard.translator.TranslatorController
-import com.privatekeyboard.translator.TranslatorInput
 import com.privatekeyboard.ui.components.ClipboardPanel
 import com.privatekeyboard.ui.components.EDITOR_STRIP_HEIGHT
 import com.privatekeyboard.ui.components.EditorPanel
@@ -47,23 +47,21 @@ import com.privatekeyboard.ui.components.KeyboardGrid
 import com.privatekeyboard.ui.components.KeyboardToolbar
 import com.privatekeyboard.ui.components.SUGGESTION_BAR_HEIGHT
 import com.privatekeyboard.ui.components.SuggestionBar
+import com.privatekeyboard.ui.components.TRANSLATOR_STRIP_HEIGHT
 import com.privatekeyboard.ui.components.TranslatorPanel
 import com.privatekeyboard.ui.theme.KeyboardTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Высота блока переводчика над сеткой клавиш. */
-private val TRANSLATOR_PANEL_HEIGHT: Dp = 240.dp
-
 /** Коэффициент высоты клавиш без ряда цифр: клавиатура становится компактнее. */
 private const val COMPACT_FACTOR = 0.8f
 
 /**
- * Корень клавиатуры. Сверху вниз: панель инструментов, переводчик (если открыт),
+ * Корень клавиатуры. Сверху вниз: панель инструментов, полоса переводчика (если открыт),
  * полоса редактора (если включена), полоса подсказок, сетка клавиш, отступ снизу.
  *
- * Полоса редактора включается кнопкой карандаша и остаётся на месте, пока её не выключат.
- * Во время работы переводчика полоса скрывается, но её состояние сохраняется.
+ * Переводчик печатает прямо в поле приложения, поэтому сетка остаётся на месте и работает.
+ * Полоса редактора скрыта, пока открыт переводчик, но её состояние сохраняется.
  */
 @Composable
 fun KeyboardRoot(
@@ -80,11 +78,17 @@ fun KeyboardRoot(
     val density = LocalDensity.current
     val editor = remember { TextEditorController(connectionProvider, clipboardManager) }
     val gestures = remember { KeyboardGestures(editor, connectionProvider) }
-    val translator = remember { TranslatorController() }
-    val translatorInput = remember { TranslatorInput() }
+    val translator = remember { TranslatorController(connectionProvider) }
 
     DisposableEffect(Unit) {
         onDispose { translator.close() }
+    }
+
+    val translatorOpen = state.panel == KeyboardPanel.TRANSLATOR
+
+    // Когда панель переводчика закрыта, фиксируем незавершённую фразу.
+    LaunchedEffect(translatorOpen) {
+        if (!translatorOpen) translator.endPhrase()
     }
 
     // Обои перечитываются при каждом изменении wallpaperRevision (установка или сброс).
@@ -93,7 +97,6 @@ fun KeyboardRoot(
         value = withContext(Dispatchers.IO) { decodeWallpaper(context) }
     }
 
-    val translatorOpen = state.panel == KeyboardPanel.TRANSLATOR
     val stripVisible = state.isEditorBarVisible && !translatorOpen
     val barVisible = !translatorOpen &&
         state.panel == KeyboardPanel.KEYS &&
@@ -109,23 +112,23 @@ fun KeyboardRoot(
     }
 
     val totalHeight: Dp = keysHeight +
-        (if (translatorOpen) TRANSLATOR_PANEL_HEIGHT else 0.dp) +
+        (if (translatorOpen) TRANSLATOR_STRIP_HEIGHT else 0.dp) +
         (if (stripVisible) EDITOR_STRIP_HEIGHT else 0.dp) +
         (if (barVisible) SUGGESTION_BAR_HEIGHT else 0.dp) +
         bottomInset
 
-    // Пока открыт переводчик, клавиши пишут в его буфер, а не в поле приложения.
+    // В режиме переводчика клавиши идут через translator, который печатает в поле.
     val keyText: (String) -> Unit = { text ->
-        if (translatorOpen) translatorInput.append(text) else smartInput.commitText(text)
+        if (translatorOpen) translator.typed(text) else smartInput.commitText(text)
     }
     val keyBackspace: () -> Unit = {
-        if (translatorOpen) translatorInput.backspace() else smartInput.backspace()
+        if (translatorOpen) translator.backspace() else smartInput.backspace()
     }
     val keyEnter: () -> Unit = {
-        if (translatorOpen) translatorInput.append("\n") else smartInput.enter()
+        if (translatorOpen) translator.newLine() else smartInput.enter()
     }
     val keySpace: () -> Unit = {
-        if (translatorOpen) translatorInput.append(" ") else smartInput.space()
+        if (translatorOpen) translator.typed(" ") else smartInput.space()
     }
     val keyPressed: () -> Unit = { Haptics.tick(context) }
 
@@ -166,18 +169,9 @@ fun KeyboardRoot(
 
                 if (translatorOpen) {
                     TranslatorPanel(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(TRANSLATOR_PANEL_HEIGHT),
                         controller = translator,
-                        input = translatorInput,
-                        connectionProvider = connectionProvider,
-                        onInsertToChat = { text ->
-                            smartInput.commitText(text)
-                            translatorInput.clear()
-                            state.closePanel()
-                        },
-                        onClose = { state.closePanel() }
+                        onClose = { state.closePanel() },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -201,8 +195,8 @@ fun KeyboardRoot(
                 }
 
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    if (translatorOpen) {
-                        KeyboardGrid(
+                    when (state.panel) {
+                        KeyboardPanel.KEYS, KeyboardPanel.EDITOR, KeyboardPanel.TRANSLATOR -> KeyboardGrid(
                             state = state,
                             gestures = gestures,
                             suggestions = suggestions,
@@ -211,33 +205,17 @@ fun KeyboardRoot(
                             onEnter = keyEnter,
                             onSpace = keySpace,
                             onKeyPressed = keyPressed,
-                            gesturesEnabled = false
+                            gesturesEnabled = !translatorOpen
                         )
-                    } else {
-                        when (state.panel) {
-                            KeyboardPanel.KEYS, KeyboardPanel.EDITOR -> KeyboardGrid(
-                                state = state,
-                                gestures = gestures,
-                                suggestions = suggestions,
-                                onText = keyText,
-                                onBackspace = keyBackspace,
-                                onEnter = keyEnter,
-                                onSpace = keySpace,
-                                onKeyPressed = keyPressed,
-                                gesturesEnabled = true
-                            )
-                            KeyboardPanel.CLIPBOARD -> ClipboardPanel(
-                                history = clipboardHistory,
-                                onInsert = { text ->
-                                    smartInput.commitText(text)
-                                    state.closePanel()
-                                }
-                            )
-                            // Переводчик показывается в верхнем блоке выше.
-                            KeyboardPanel.TRANSLATOR -> Unit
-                            // Настройки открываются через Activity.
-                            KeyboardPanel.TOOLBAR_CONFIG -> Unit
-                        }
+                        KeyboardPanel.CLIPBOARD -> ClipboardPanel(
+                            history = clipboardHistory,
+                            onInsert = { text ->
+                                smartInput.commitText(text)
+                                state.closePanel()
+                            }
+                        )
+                        // Настройки открываются через Activity.
+                        KeyboardPanel.TOOLBAR_CONFIG -> Unit
                     }
                 }
 
