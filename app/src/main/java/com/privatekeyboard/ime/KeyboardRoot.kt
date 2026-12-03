@@ -41,6 +41,7 @@ import com.privatekeyboard.toolbar.ToolbarConfig
 import com.privatekeyboard.translator.TranslatorController
 import com.privatekeyboard.translator.TranslatorInput
 import com.privatekeyboard.ui.components.ClipboardPanel
+import com.privatekeyboard.ui.components.EDITOR_STRIP_HEIGHT
 import com.privatekeyboard.ui.components.EditorPanel
 import com.privatekeyboard.ui.components.KeyboardGrid
 import com.privatekeyboard.ui.components.KeyboardToolbar
@@ -59,10 +60,10 @@ private const val COMPACT_FACTOR = 0.8f
 
 /**
  * Корень клавиатуры. Сверху вниз: панель инструментов, переводчик (если открыт),
- * полоса подсказок, сетка клавиш, отступ снизу.
+ * полоса редактора (если включена), полоса подсказок, сетка клавиш, отступ снизу.
  *
- * Фон: цвет темы. Если выбраны обои, поверх фона рисуется изображение
- * с обрезкой по центру и слой затемнения.
+ * Полоса редактора включается кнопкой карандаша и остаётся на месте, пока её не выключат.
+ * Во время работы переводчика полоса скрывается, но её состояние сохраняется.
  */
 @Composable
 fun KeyboardRoot(
@@ -93,6 +94,7 @@ fun KeyboardRoot(
     }
 
     val translatorOpen = state.panel == KeyboardPanel.TRANSLATOR
+    val stripVisible = state.isEditorBarVisible && !translatorOpen
     val barVisible = !translatorOpen &&
         state.panel == KeyboardPanel.KEYS &&
         KeyboardSettings.suggestionsEnabled
@@ -108,6 +110,7 @@ fun KeyboardRoot(
 
     val totalHeight: Dp = keysHeight +
         (if (translatorOpen) TRANSLATOR_PANEL_HEIGHT else 0.dp) +
+        (if (stripVisible) EDITOR_STRIP_HEIGHT else 0.dp) +
         (if (barVisible) SUGGESTION_BAR_HEIGHT else 0.dp) +
         bottomInset
 
@@ -151,11 +154,12 @@ fun KeyboardRoot(
                 KeyboardToolbar(
                     config = toolbarConfig,
                     activePanel = state.panel,
+                    editorBarVisible = state.isEditorBarVisible,
                     onButton = { button ->
-                        if (button == ToolbarButton.SETTINGS) {
-                            onOpenSettings()
-                        } else {
-                            state.togglePanel(button.panel)
+                        when (button) {
+                            ToolbarButton.SETTINGS -> onOpenSettings()
+                            ToolbarButton.EDITOR -> state.toggleEditorBar()
+                            else -> state.togglePanel(button.panel)
                         }
                     }
                 )
@@ -174,6 +178,13 @@ fun KeyboardRoot(
                             state.closePanel()
                         },
                         onClose = { state.closePanel() }
+                    )
+                }
+
+                if (stripVisible) {
+                    EditorPanel(
+                        editor = editor,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -204,7 +215,7 @@ fun KeyboardRoot(
                         )
                     } else {
                         when (state.panel) {
-                            KeyboardPanel.KEYS -> KeyboardGrid(
+                            KeyboardPanel.KEYS, KeyboardPanel.EDITOR -> KeyboardGrid(
                                 state = state,
                                 gestures = gestures,
                                 suggestions = suggestions,
@@ -214,10 +225,6 @@ fun KeyboardRoot(
                                 onSpace = keySpace,
                                 onKeyPressed = keyPressed,
                                 gesturesEnabled = true
-                            )
-                            KeyboardPanel.EDITOR -> EditorPanel(
-                                editor = editor,
-                                onClose = { state.closePanel() }
                             )
                             KeyboardPanel.CLIPBOARD -> ClipboardPanel(
                                 history = clipboardHistory,
