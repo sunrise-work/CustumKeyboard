@@ -126,10 +126,7 @@ fun KeyboardRoot(
     }
     val keyPressed: () -> Unit = { Haptics.tick(context) }
 
-    KeyboardTheme(
-        mode = KeyboardSettings.themeMode,
-        accent = Color(KeyboardSettings.accentArgb)
-    ) {
+    KeyboardTheme(mode = KeyboardSettings.themeMode) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -197,6 +194,7 @@ fun KeyboardRoot(
                         KeyboardGrid(
                             state = state,
                             gestures = gestures,
+                            suggestions = suggestions,
                             onText = keyText,
                             onBackspace = keyBackspace,
                             onEnter = keyEnter,
@@ -209,6 +207,7 @@ fun KeyboardRoot(
                             KeyboardPanel.KEYS -> KeyboardGrid(
                                 state = state,
                                 gestures = gestures,
+                                suggestions = suggestions,
                                 onText = keyText,
                                 onBackspace = keyBackspace,
                                 onEnter = keyEnter,
