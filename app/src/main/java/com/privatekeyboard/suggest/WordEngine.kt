@@ -87,6 +87,10 @@ class WordEngine(context: Context) {
         val w = word.lowercase()
         return ranks.getValue(lang).containsKey(w) || (userCounts[w] ?: 0) >= LEARN_THRESHOLD
     }
+    
+    /** Полный список слов языка для свайп-ввода: стартовый словарь и слова, выученные пользователем. */
+    fun dictionary(lang: KeyboardLanguage): List<String> =
+        ordered.getValue(lang) + userCounts.filterValues { it >= LEARN_THRESHOLD }.keys
 
     /**
      * До двух вариантов для центра и правого слота полосы. Слово в полосе
