@@ -10,11 +10,11 @@ import com.privatekeyboard.keyboard.KeyboardState
 import com.privatekeyboard.settings.KeyboardSettings
 
 /**
- * Состояние полосы подсказок, автозамены и вставки свайп-ввода.
+ * Состояние полосы подсказок, автозамены, эмодзи, шаблонов и свайп-ввода.
  *
  * Режим слова: слева набранное слово, в центре основной вариант, справа второй
- * или эмодзи (если слово есть в EmojiHints). Режим знаков: полоса показывает знаки.
- * Режим свайпа: после вставки слова свайпом полоса показывает альтернативы.
+ * вариант или эмодзи. Режим шаблона: если введённый фрагмент совпадает с триггером,
+ * полоса показывает шаблон. Режим знаков: полоса показывает знаки препинания.
  */
 class SuggestionController(
     private val engine: WordEngine,
@@ -25,6 +25,7 @@ class SuggestionController(
     companion object {
         val PUNCTUATION: List<String> = listOf(",", ".", "!", "?", ":", ";")
         private const val CONTEXT_CHARS = 64
+        private const val MAX_TOKEN = 32
         private const val UNDO_WINDOW_MS = 2000L
         private const val MIN_AUTOREPLACE_LENGTH = 3
     }
@@ -32,15 +33,20 @@ class SuggestionController(
     /** Движок свайп-ввода использует тот же словарь, что и подсказки. */
     val swipe = SwipeTypingEngine(engine)
 
+    /** Хранилище шаблонов. Задаётся из KeyboardRoot, потому что контроллер создаётся без Context. */
+    var snippets: SnippetsStore? = null
+
     private data class AutoReplace(val original: String, val replacement: String, val at: Long)
 
     private var lastAutoReplace: AutoReplace? = null
 
-    /** Текст последней вставки свайпом. */
     private var swipeInserted: String? = null
     private var swipeBest: String? = null
     private var swipeAlternatives: List<String> = emptyList()
     private var swipeCapitalized = false
+
+    /** Индекс слота с шаблоном или -1. */
+    private var snippetIndex = -1
 
     var items by mutableStateOf<List<String>>(emptyList())
         private set
@@ -51,7 +57,7 @@ class SuggestionController(
     var punctuationMode by mutableStateOf(true)
         private set
 
-    /** Индекс эмодзи в полосе или -1, если эмодзи не предложен. */
+    /** Индекс слота с эмодзи или -1. */
     var emojiIndex by mutableStateOf(-1)
         private set
 
@@ -61,11 +67,18 @@ class SuggestionController(
         return before.takeLastWhile { it.isLetter() }
     }
 
+    /** Фрагмент перед курсором до пробела. Может содержать знаки, например @@. */
+    fun currentToken(): String {
+        val before = connection()?.getTextBeforeCursor(CONTEXT_CHARS, 0)?.toString().orEmpty()
+        return before.takeLastWhile { !it.isWhitespace() }.takeLast(MAX_TOKEN)
+    }
+
     fun refresh() {
         if (!KeyboardSettings.suggestionsEnabled) {
             items = emptyList()
             primaryIndex = -1
             emojiIndex = -1
+            snippetIndex = -1
             return
         }
 
@@ -73,6 +86,19 @@ class SuggestionController(
             showSwipeItems()
             return
         }
+
+        val token = currentToken()
+        val snippet = if (token.isNotEmpty()) snippets?.match(token) else null
+        if (snippet != null) {
+            punctuationMode = false
+            items = listOf(token, snippet.display())
+            primaryIndex = 1
+            emojiIndex = -1
+            snippetIndex = 1
+            return
+        }
+
+        snippetIndex = -1
 
         val word = currentWord()
         if (word.isEmpty()) {
@@ -125,6 +151,7 @@ class SuggestionController(
     /**
      * Выбор варианта.
      * - После свайпа слово заменяется выбранным.
+     * - Шаблон заменяет триггер на значение шаблона.
      * - В режиме знаков вставляется знак.
      * - Эмодзи добавляется после набранного слова, слово остаётся.
      * - Иначе набранное слово заменяется выбранным с пробелом.
@@ -143,6 +170,18 @@ class SuggestionController(
             engine.learn(chosen, state.language)
             refresh()
             return
+        }
+
+        if (index == snippetIndex) {
+            val token = currentToken()
+            val snippet = snippets?.match(token)
+            if (snippet != null) {
+                ic.deleteSurroundingText(token.length, 0)
+                ic.commitText(snippet.value, 1)
+                snippetIndex = -1
+                refresh()
+                return
+            }
         }
 
         if (punctuationMode) {
@@ -202,10 +241,11 @@ class SuggestionController(
 
     /**
      * Удаление подсказки долгим нажатием: слово уходит в чёрный список.
-     * Набранное слово (левая кнопка) и эмодзи удалить нельзя. Возвращает true, если слово удалено.
+     * Набранное слово, эмодзи и шаблон удалить нельзя. Возвращает true, если слово удалено.
      */
     fun forget(index: Int): Boolean {
         if (punctuationMode) return false
+        if (index == snippetIndex) return false
         val item = items.getOrNull(index) ?: return false
 
         if (activeSwipeText() != null) {
@@ -270,6 +310,7 @@ class SuggestionController(
         primaryIndex = list.indexOf(bestCased)
         punctuationMode = false
         emojiIndex = -1
+        snippetIndex = -1
     }
 
     private fun clearSwipe() {
