@@ -16,6 +16,8 @@ sealed class KeyAction {
     data object SwitchToLetters : KeyAction()
     data object SwitchLanguage : KeyAction()
     data object Spacer : KeyAction()
+    /** Открывает панель эмодзи. */
+    data object Emoji : KeyAction()
 }
 
 data class KeyModel(
