@@ -25,10 +25,14 @@ class SmartInput(
     private var lastSpaceAt = 0L
 
     fun commitText(text: String) {
+        if (text.length == 1 && !text[0].isLetterOrDigit() && text[0] != ' ') {
+            suggestions.wordFinished()
+        }
         suggestions.clearUndo()
         connection()?.commitText(text, 1)
         lastSpaceAt = 0L
         syncAfterChange()
+    }
     }
 
     /**
