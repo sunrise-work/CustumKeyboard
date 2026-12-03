@@ -33,7 +33,6 @@ class SmartInput(
         lastSpaceAt = 0L
         syncAfterChange()
     }
-    }
 
     /**
      * Backspace. Сначала проверяется отмена автозамены: если она возможна,
