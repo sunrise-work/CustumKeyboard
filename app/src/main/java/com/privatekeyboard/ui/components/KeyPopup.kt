@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -45,3 +46,105 @@ fun KeyPreviewBubble(
 
     val provider = remember(rect, gapPx) {
         object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val x = rect.center.x.toInt() - popupContentSize.width / 2
+                val y = rect.top.toInt() - popupContentSize.height - gapPx
+                return IntOffset(
+                    x.coerceIn(0, max(0, windowSize.width - popupContentSize.width)),
+                    max(0, y)
+                )
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = provider,
+        properties = PopupProperties(focusable = false, clippingEnabled = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .shadow(8.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+/**
+ * Меню доп. символов при долгом нажатии. Выбор тапом по варианту
+ * после отпускания пальца.
+ */
+@Composable
+fun KeyPopup(
+    options: List<String>,
+    anchor: LayoutCoordinates,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val rect: Rect = anchor.boundsInWindow()
+    val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+
+    val provider = remember(rect, gapPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val x = rect.center.x.toInt() - popupContentSize.width / 2
+                val y = rect.top.toInt() - popupContentSize.height - gapPx
+                return IntOffset(
+                    x.coerceIn(0, max(0, windowSize.width - popupContentSize.width)),
+                    max(0, y)
+                )
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = false, clippingEnabled = false)
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(4.dp)
+        ) {
+            options.forEach { option ->
+                Box(
+                    modifier = Modifier
+                        .padding(2.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onSelect(option) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = option,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+}
