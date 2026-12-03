@@ -25,25 +25,36 @@ class SmartInput(
     private var lastSpaceAt = 0L
 
     fun commitText(text: String) {
+        suggestions.clearUndo()
         connection()?.commitText(text, 1)
         lastSpaceAt = 0L
         syncAfterChange()
     }
 
+    /**
+     * Backspace. Сначала проверяется отмена автозамены: если она возможна,
+     * удаляется замена и возвращается исходное слово. Иначе удаляется символ или выделение.
+     */
     fun backspace() {
         val ic = connection() ?: return
+        lastSpaceAt = 0L
+        if (suggestions.undoAutoReplace()) {
+            syncAfterChange()
+            return
+        }
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
         } else {
             ic.deleteSurroundingText(1, 0)
         }
-        lastSpaceAt = 0L
+        suggestions.clearUndo()
         syncAfterChange()
     }
 
     fun enter() {
         val ic = connection() ?: return
+        suggestions.clearUndo()
         val action = editorInfo()?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
         if (action != null &&
             action != EditorInfo.IME_ACTION_NONE &&
@@ -68,6 +79,7 @@ class SmartInput(
             now - lastSpaceAt < DOUBLE_SPACE_MS
 
         if (isDoubleSpace) {
+            suggestions.clearUndo()
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
             lastSpaceAt = 0L
