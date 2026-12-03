@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import com.privatekeyboard.settings.KeyboardSettings
 
 /** Темы клавиатуры. label — название в интерфейсе. */
 enum class KeyboardThemeMode(val label: String) {
@@ -26,7 +27,7 @@ enum class KeyboardThemeMode(val label: String) {
     CYBERPUNK("Киберпанк"),
     OLIVE("Оливковая"),
     BURGUNDY("Бордовая"),
-    CUSTOM("Свой цвет")
+    CUSTOM("Своя тема")
 }
 
 private val LightColors = lightColorScheme(
@@ -108,16 +109,20 @@ private val BurgundyColors = darkColorScheme(
 )
 
 /**
- * Тема клавиатуры. В режиме CUSTOM акцент берётся из accent, а цвет текста
- * на нём выбирается по яркости, чтобы текст был читаем.
+ * Тема клавиатуры.
+ *
+ * В режиме CUSTOM цвета берутся из настроек customBgArgb, customKeyBgArgb,
+ * customSpecialKeyBgArgb, customTextArgb и customAccentArgb. Параметр accent
+ * оставлен для совместимости с существующими вызовами и не используется.
  */
 @Composable
 fun KeyboardTheme(
     mode: KeyboardThemeMode = KeyboardThemeMode.LIGHT,
-    accent: Color = Color(0xFF3D5AFE),
+    @Suppress("UNUSED_PARAMETER") accent: Color = Color(0xFF3D5AFE),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
     val colors: ColorScheme = when (mode) {
         KeyboardThemeMode.LIGHT -> LightColors
         KeyboardThemeMode.DARK -> DarkColors
@@ -128,27 +133,42 @@ fun KeyboardTheme(
         KeyboardThemeMode.CYBERPUNK -> CyberpunkColors
         KeyboardThemeMode.OLIVE -> OliveColors
         KeyboardThemeMode.BURGUNDY -> BurgundyColors
-        KeyboardThemeMode.CUSTOM -> customScheme(accent)
-        KeyboardThemeMode.MATERIAL_YOU -> materialYou(context)
+        KeyboardThemeMode.CUSTOM -> customScheme()
+        KeyboardThemeMode.MATERIAL_YOU -> materialYou(context, systemDark)
     }
     MaterialTheme(colorScheme = colors, content = content)
 }
 
-private fun customScheme(accent: Color): ColorScheme {
+/**
+ * Схема своей темы. Соответствие ролей:
+ * background — фон клавиатуры, surface — обычные клавиши,
+ * surfaceVariant — функциональные клавиши, onSurface — текст и иконки,
+ * primary — акцент (Shift, шлейф свайпа, выделение).
+ */
+private fun customScheme(): ColorScheme {
+    val bg = Color(KeyboardSettings.customBgArgb)
+    val key = Color(KeyboardSettings.customKeyBgArgb)
+    val special = Color(KeyboardSettings.customSpecialKeyBgArgb)
+    val text = Color(KeyboardSettings.customTextArgb)
+    val accent = Color(KeyboardSettings.customAccentArgb)
     val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
-    return LightColors.copy(primary = accent, onPrimary = onAccent)
+    return lightColorScheme(
+        primary = accent,
+        onPrimary = onAccent,
+        background = bg,
+        surface = key,
+        surfaceVariant = special,
+        onSurface = text,
+        onBackground = text
+    )
 }
 
 /** Material You доступен с Android 12. На старых версиях используется обычная светлая или тёмная тема. */
-@Composable
-private fun materialYou(context: Context): ColorScheme {
-    val dark = isSystemInDarkTheme()
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+private fun materialYou(context: Context, dark: Boolean): ColorScheme =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (dark) {
+        DarkColors
     } else {
-        if (dark) DarkColors else LightColors
+        LightColors
     }
-}
-
-@Composable
-private fun isSystemInDarkTheme(): Boolean = androidx.compose.foundation.isSystemInDarkTheme()
