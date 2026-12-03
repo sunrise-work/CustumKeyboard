@@ -19,9 +19,8 @@ import com.privatekeyboard.keyboard.KeyboardLayouts
 import com.privatekeyboard.keyboard.KeyboardMode
 import com.privatekeyboard.keyboard.KeyboardState
 import com.privatekeyboard.keyboard.ShiftState
-import com.privatekeyboard.settings.KeyboardSettings
 
-/** Дополнительные символы для цифр. Открываются долгим нажатием и подсказываются в углу. */
+/** Дополнительные символы для цифр. Открываются долгим нажатием или смахиванием вверх. */
 private val DIGIT_HINTS: Map<String, List<String>> = mapOf(
     "1" to listOf("!"),
     "2" to listOf("@"),
@@ -39,7 +38,10 @@ private val DIGIT_HINTS: Map<String, List<String>> = mapOf(
  * Сетка клавиш: цифровой ряд, буквенные ряды, нижний ряд с пробелом и Backspace.
  *
  * gesturesEnabled = false отключает свайпы пробела и Backspace (режим переводчика).
- * onKeyPressed вызывается на каждое нажатие и нужен для вибрации и звука.
+ * onKeyPressed вызывается на каждое нажатие для вибрации и звука.
+ *
+ * Смахивание вверх по клавише с доп. символом показывает бабл с этим символом,
+ * при отпускании символ вводится. Бабл не зависит от настройки предпросмотра.
  */
 @Composable
 fun KeyboardGrid(
@@ -56,6 +58,8 @@ fun KeyboardGrid(
     var popupAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var previewModel by remember { mutableStateOf<KeyModel?>(null) }
     var previewAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var flickText by remember { mutableStateOf<String?>(null) }
+    var flickAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val rows = KeyboardLayouts.rows(state.language, state.mode)
     val bottom = KeyboardLayouts.bottomRow(state.language, state.mode)
@@ -98,6 +102,21 @@ fun KeyboardGrid(
         popupAnchor = coords
     }
 
+    val onFlickChange: (KeyModel, LayoutCoordinates, Boolean) -> Unit = { model, coords, active ->
+        if (active) {
+            flickText = model.popups.firstOrNull()
+            flickAnchor = coords
+        } else {
+            flickText = null
+            flickAnchor = null
+        }
+    }
+
+    val onFlickCommit: (String) -> Unit = { value ->
+        onText(value)
+        onKeyPressed()
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -107,7 +126,9 @@ fun KeyboardGrid(
                         onTap = { handle(model) },
                         onLongPress = openPopup,
                         onPreviewStart = showPreview,
-                        onPreviewEnd = hidePreview
+                        onPreviewEnd = hidePreview,
+                        onFlickChange = onFlickChange,
+                        onFlickCommit = onFlickCommit
                     )
                 }
             }
@@ -121,7 +142,9 @@ fun KeyboardGrid(
                             onTap = { handle(model) },
                             onLongPress = openPopup,
                             onPreviewStart = showPreview,
-                            onPreviewEnd = hidePreview
+                            onPreviewEnd = hidePreview,
+                            onFlickChange = onFlickChange,
+                            onFlickCommit = onFlickCommit
                         )
                     }
                 }
@@ -136,6 +159,10 @@ fun KeyboardGrid(
                     KeyButton(
                         model = model,
                         onTap = { handle(model) },
+                        onPreviewStart = showPreview,
+                        onPreviewEnd = hidePreview,
+                        onFlickChange = onFlickChange,
+                        onFlickCommit = onFlickCommit,
                         onDragStart = when {
                             !swipeEnabled -> null
                             isSpace -> gestures::onSpaceDragStart
@@ -157,13 +184,20 @@ fun KeyboardGrid(
         }
     }
 
+    // Бабл: сначала смахивание (показывает доп. символ), затем обычный предпросмотр.
+    val flick = flickText
+    val flickPos = flickAnchor
     val preview = previewModel
     val previewPos = previewAnchor
-    if (preview != null && previewPos != null && popupModel == null) {
-        KeyPreviewBubble(
-            text = state.applyCase(preview.label),
-            anchor = previewPos
-        )
+    if (popupModel == null) {
+        if (flick != null && flickPos != null) {
+            KeyPreviewBubble(text = flick, anchor = flickPos)
+        } else if (preview != null && previewPos != null) {
+            KeyPreviewBubble(
+                text = state.applyCase(preview.label),
+                anchor = previewPos
+            )
+        }
     }
 
     val current = popupModel
