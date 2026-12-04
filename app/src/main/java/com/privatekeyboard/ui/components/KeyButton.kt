@@ -98,6 +98,7 @@ private class KeyCallbacks(
 @Composable
 fun RowScope.KeyButton(
     model: KeyModel,
+    caption: String = model.label,
     isActive: Boolean = false,
     onTap: () -> Unit,
     onLongPress: ((KeyModel, LayoutCoordinates) -> Unit)? = null,
@@ -207,7 +208,7 @@ fun RowScope.KeyButton(
             }
     ) {
         KeyFace(
-            label = model.label,
+            label = caption,
             hint = hint,
             background = background,
             textColor = textColor,
