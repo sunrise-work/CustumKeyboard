@@ -68,6 +68,9 @@ private fun letterKeys(rows: List<List<KeyModel>>, session: SwipeSession): List<
 /**
  * Сетка клавиш: цифровой ряд (по настройке), буквенные ряды, нижний ряд.
  *
+ * При активном Shift (одиночном или CapsLock) надписи букв на клавишах выводятся
+ * заглавными. Символы при нажатии по-прежнему приходят из state.applyCase.
+ *
  * Свайп-ввод: сдвиг по букве рисует шлейф поверх сетки. При отпускании
  * лучшее слово вставляется, альтернативы показываются в полосе подсказок.
  * gesturesEnabled = false отключает свайпы (режим переводчика).
@@ -105,6 +108,17 @@ fun KeyboardGrid(
     val swipeEnabled = gesturesEnabled &&
         KeyboardSettings.swipeTypingEnabled &&
         state.mode == KeyboardMode.LETTERS
+    val upperCase = state.shift != ShiftState.OFF
+
+    /** Надпись клавиши с учётом регистра. Только для букв; знаки и цифры не меняются. */
+    fun captionOf(model: KeyModel): String {
+        val label = model.label
+        return if (upperCase && model.action is KeyAction.Text && label.length == 1 && label[0].isLetter()) {
+            label.uppercase()
+        } else {
+            label
+        }
+    }
 
     fun handle(model: KeyModel) {
         when (val action = model.action) {
@@ -245,6 +259,7 @@ fun KeyboardGrid(
                     digits.forEach { model ->
                         KeyButton(
                             model = model,
+                            caption = model.label,
                             onTap = { handle(model) },
                             onLongPress = openPopup,
                             onPreviewStart = showPreview,
@@ -263,6 +278,7 @@ fun KeyboardGrid(
                     row.forEach { model ->
                         KeyButton(
                             model = model,
+                            caption = captionOf(model),
                             isActive = model.action == KeyAction.Shift && state.shift != ShiftState.OFF,
                             onTap = { handle(model) },
                             onLongPress = openPopup,
@@ -289,6 +305,7 @@ fun KeyboardGrid(
 
                     KeyButton(
                         model = model,
+                        caption = model.label,
                         onTap = { handle(model) },
                         onPreviewStart = showPreview,
                         onPreviewEnd = hidePreview,
