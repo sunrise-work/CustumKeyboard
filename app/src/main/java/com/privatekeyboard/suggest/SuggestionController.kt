@@ -40,6 +40,12 @@ class SuggestionController(
 
     private var lastAutoReplace: AutoReplace? = null
 
+    /**
+     * Слово в нижнем регистре, у которого автозамену отменили через Backspace.
+     * Пока пользователь остаётся на этом слове, по пробелу оно не заменяется снова.
+     */
+    private var suppressedWord: String? = null
+
     private var swipeInserted: String? = null
     private var swipeBest: String? = null
     private var swipeAlternatives: List<String> = emptyList()
@@ -131,6 +137,7 @@ class SuggestionController(
         val ic = connection() ?: return false
         val best = result.best ?: return false
         lastAutoReplace = null
+        suppressedWord = null
 
         val word = if (capitalize) best.replaceFirstChar { it.uppercaseChar() } else best
         val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
@@ -261,7 +268,8 @@ class SuggestionController(
 
     /**
      * Отменяет последнюю автозамену, если Backspace нажат в течение 2 секунд
-     * и текст перед курсором ещё совпадает с заменой.
+     * и текст перед курсором ещё совпадает с заменой. Исходное слово запоминается,
+     * чтобы повторная автозамена на нём не сработала.
      */
     fun undoAutoReplace(): Boolean {
         val ic = connection() ?: return false
@@ -275,11 +283,18 @@ class SuggestionController(
 
         ic.deleteSurroundingText(expected.length, 0)
         ic.commitText(last.original, 1)
+
+        val original = last.original.lowercase()
+        suppressedWord = original
+        engine.learn(original, state.language)
         refresh()
         return true
     }
 
-    /** Сбрасывает отмену автозамены и состояние свайпа. Вызывается при любом обычном вводе. */
+    /**
+     * Сбрасывает отмену автозамены и состояние свайпа. Вызывается при любом обычном вводе.
+     * Запрет на повторную автозамену снимается, когда начато новое слово (см. updateSuppression).
+     */
     fun clearUndo() {
         lastAutoReplace = null
         clearSwipe()
@@ -319,10 +334,14 @@ class SuggestionController(
         swipeAlternatives = emptyList()
     }
 
-    /** Исправление для автозамены: только точное исправление на одну правку. Слово из словаря не меняется. */
+    /**
+     * Исправление для автозамены: только точное исправление на одну правку.
+     * Слово из словаря не меняется. Слово, у которого автозамену отменили, тоже не меняется.
+     */
     private fun autoReplacementFor(word: String, lang: KeyboardLanguage): String? {
         if (!KeyboardSettings.autoReplaceEnabled) return null
         if (word.length < MIN_AUTOREPLACE_LENGTH) return null
+        if (word.lowercase() == suppressedWord) return null
         if (engine.isKnown(word, lang)) return null
         return engine.correct(word, lang, maxDistance = 1)
     }
