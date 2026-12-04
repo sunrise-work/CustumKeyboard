@@ -152,7 +152,7 @@ object KeyboardLayouts {
         val langLabel = if (language == KeyboardLanguage.RU) "RU" else "EN"
         return listOf(
             modeKey,
-            KeyModel("☺", KeyAction.Emoji, weight = 1f),
+            KeyModel("☺\uFE0E", KeyAction.Emoji, weight = 1f),
             KeyModel(langLabel, KeyAction.SwitchLanguage, weight = 1f),
             KeyModel(",", KeyAction.Text(","), weight = 1f),
             KeyModel("Пробел", KeyAction.Space, weight = 4f),
