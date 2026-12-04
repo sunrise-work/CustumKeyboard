@@ -28,6 +28,9 @@ class SuggestionController(
         private const val MAX_TOKEN = 32
         private const val UNDO_WINDOW_MS = 2000L
         private const val MIN_AUTOREPLACE_LENGTH = 3
+
+        /** Сколько последних букв может отличаться, чтобы это считалось окончанием (падеж). */
+        private const val ENDING_LENGTH = 2
     }
 
     /** Движок свайп-ввода использует тот же словарь, что и подсказки. */
@@ -297,10 +300,7 @@ class SuggestionController(
         return true
     }
 
-    /**
-     * Сбрасывает отмену автозамены и состояние свайпа. Вызывается при любом обычном вводе.
-     * Запрет на повторную автозамену снимается, когда начато новое слово (см. updateSuppression).
-     */
+    /** Сбрасывает отмену автозамены и состояние свайпа. Вызывается при любом обычном вводе. */
     fun clearUndo() {
         lastAutoReplace = null
         clearSwipe()
@@ -343,13 +343,26 @@ class SuggestionController(
     /**
      * Исправление для автозамены: только точное исправление на одну правку.
      * Слово из словаря не меняется. Слово, у которого автозамену отменили, тоже не меняется.
+     * Различия только в окончании (падежи: беларусь → беларус) не исправляются.
      */
     private fun autoReplacementFor(word: String, lang: KeyboardLanguage): String? {
         if (!KeyboardSettings.autoReplaceEnabled) return null
         if (word.length < MIN_AUTOREPLACE_LENGTH) return null
-        if (word.lowercase() == suppressedWord) return null
+        val lower = word.lowercase()
+        if (lower == suppressedWord) return null
         if (engine.isKnown(word, lang)) return null
-        return engine.correct(word, lang, maxDistance = 1)
+        val fix = engine.correct(word, lang, maxDistance = 1) ?: return null
+        if (changesOnlyEnding(lower, fix.lowercase())) return null
+        return fix
+    }
+
+    /**
+     * true, если слова совпадают во всех буквах, кроме последних ENDING_LENGTH.
+     * Опечатки в середине слова (првиет → привет) при этом не затрагиваются.
+     */
+    private fun changesOnlyEnding(typed: String, candidate: String): Boolean {
+        val common = typed.zip(candidate).takeWhile { (a, b) -> a == b }.size
+        return common >= maxOf(typed.length, candidate.length) - ENDING_LENGTH
     }
 
     /** Если слово начато с заглавной, подсказка тоже начинается с заглавной. */
