@@ -8,6 +8,7 @@ enum class ToolbarButton(val label: String, val title: String, val panel: Keyboa
     CLIPBOARD("Буфер", "Буфер обмена", KeyboardPanel.CLIPBOARD),
     EDITOR("Редактор", "Редактор текста", KeyboardPanel.EDITOR),
     TRANSLATOR("Перевод", "Переводчик", KeyboardPanel.TRANSLATOR),
+    EMOJI("Эмодзи", "Эмодзи", KeyboardPanel.EMOJI),
     SETTINGS("⚙", "Настройки", KeyboardPanel.TOOLBAR_CONFIG)
 }
 
@@ -58,7 +59,7 @@ class ToolbarConfig(context: Context) {
         save()
     }
 
-    /** Перечитывает сохранённые значения. Вызывается при каждом показе клавиатуры. */
+    /** Перечитывает сохранённые значения. Новые кнопки добавляются в конец порядка. */
     fun reload() {
         val savedOrder = prefs.getString(KEY_ORDER, null)
             ?.split(",")
