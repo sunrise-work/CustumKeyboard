@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Settings
@@ -32,6 +33,7 @@ private fun ToolbarButton.icon(): ImageVector = when (this) {
     ToolbarButton.CLIPBOARD -> Icons.Rounded.ContentPaste
     ToolbarButton.EDITOR -> Icons.Rounded.Edit
     ToolbarButton.TRANSLATOR -> Icons.Rounded.Translate
+    ToolbarButton.EMOJI -> Icons.Outlined.EmojiEmotions
     ToolbarButton.SETTINGS -> Icons.Rounded.Settings
 }
 
