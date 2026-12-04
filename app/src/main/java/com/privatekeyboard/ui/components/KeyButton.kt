@@ -2,11 +2,6 @@ package com.privatekeyboard.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EmojiEmotions
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -14,7 +9,11 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -47,26 +47,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Задержка перед началом непрерывного удаления. */
 private const val HOLD_DELAY_MS = 350L
-
-/** Интервал между символами при непрерывном удалении. */
 private const val REPEAT_INTERVAL_MS = 50L
-
-/** Порог в dp, после которого касание считается горизонтальным свайпом (пробел, Backspace). */
 private const val SWIPE_SLOP_DP = 12
-
-/** Порог в dp для смахивания вверх по клавише с дополнительным символом. */
 private const val FLICK_THRESHOLD_DP = 24
-
-/** Порог в dp, после которого горизонтальное движение по букве становится свайп-вводом слова. */
 private const val SWIPE_TYPING_SLOP_DP = 28
 
 private class CoordsHolder {
     var value: LayoutCoordinates? = null
 }
 
-/** Обработчики одной клавиши. Читаются через rememberUpdatedState, поэтому всегда свежие. */
 private class KeyCallbacks(
     val onTap: () -> Unit,
     val onLongPress: (() -> Unit)?,
@@ -86,20 +76,6 @@ private class KeyCallbacks(
     val onSwipeEnd: (() -> Unit)?
 )
 
-/**
- * Клавиша клавиатуры.
- *
- * - Текстовые клавиши: бабл при касании, тап вводит символ.
- * - Долгое нажатие открывает меню доп. символов. Палец можно не отпускать:
- *   сдвиг по горизонтали выбирает вариант, отпускание вставляет его.
- * - Смахивание вверх: бабл с первым доп. символом, при отпускании он вводится.
- * - Горизонтальный сдвиг по букве (если включён свайп-ввод): жест передаётся
- *   в onSwipe*, сетка рисует шлейф и подбирает слово.
- * - Backspace: тап удаляет символ, удержание повторяет удаление, свайп удаляет слова.
- * - Пробел: тап вставляет пробел, свайп двигает курсор.
- *
- * Координаты жестов для onSwipe* — экранные.
- */
 @Composable
 fun RowScope.KeyButton(
     model: KeyModel,
@@ -212,60 +188,19 @@ fun RowScope.KeyButton(
                 )
             }
     ) {
-        @Composable
-KeyFace(
-        label = caption,
-        hint = hint,
-        background = background,
-        textColor = textColor,
-        style = KeyboardSettings.keyStyle,
-        radiusDp = KeyboardSettings.cornerRadiusDp,
-        fontSp = KeyboardSettings.fontSizeSp,
-        modifier = Modifier.fillMaxSize(),
-        icon = if (model.action == KeyAction.Emoji) Icons.Outlined.EmojiEmotions else null
-) {
-    val shape = RoundedCornerShape(radiusDp.dp)
-    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-    val opacity = KeyboardSettings.keyOpacityPct / 100f
-    Box(
-        modifier = modifier
-            .then(if (style == KeyStyle.CARD) Modifier.shadow(3.dp, shape) else Modifier)
-            .clip(shape)
-            .background(background.copy(alpha = opacity))
-            .then(if (style == KeyStyle.FLAT) Modifier.border(1.dp, outline, shape) else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        if (icon != null) {
-            // Векторная иконка монохромная и окрашивается цветом темы.
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = textColor,
-                modifier = Modifier.size(20.dp)
-            )
-        } else {
-            Text(
-                text = label,
-                color = textColor,
-                fontSize = fontSp.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center
-            )
-        }
-        if (hint != null) {
-            Text(
-                text = hint,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 3.dp, end = 5.dp),
-                color = textColor.copy(alpha = 0.5f),
-                fontSize = (fontSp * 0.6f).sp
-            )
-        }
+        KeyFace(
+            label = caption,
+            hint = hint,
+            background = background,
+            textColor = textColor,
+            style = KeyboardSettings.keyStyle,
+            radiusDp = KeyboardSettings.cornerRadiusDp,
+            fontSp = KeyboardSettings.fontSizeSp,
+            modifier = Modifier.fillMaxSize(),
+            icon = if (model.action == KeyAction.Emoji) Icons.Outlined.EmojiEmotions else null
+        )
     }
 }
-        )
-
 
 @Composable
 fun KeyFace(
@@ -291,7 +226,6 @@ fun KeyFace(
         contentAlignment = Alignment.Center
     ) {
         if (icon != null) {
-            // Векторная иконка монохромная и окрашивается цветом темы.
             Icon(
                 imageVector = icon,
                 contentDescription = null,
@@ -319,14 +253,6 @@ fun KeyFace(
         }
     }
 }
-
-/**
- * Один жест на клавишу. Порядок решений:
- * 1) после долгого нажатия палец управляет выбором в меню (onHoldMove / onHoldRelease);
- * 2) после смахивания вверх палец ничего не меняет;
- * 3) горизонтальный сдвиг по букве запускает свайп-ввод (onSwipe*);
- * 4) горизонтальный сдвиг по пробелу или Backspace двигает курсор или удаляет слово.
- */
 private suspend fun PointerInputScope.handleKeyGestures(
     callbacks: State<KeyCallbacks>,
     repeats: Boolean,
