@@ -80,6 +80,12 @@ class SuggestionController(
     }
 
     fun refresh() {
+        // Запрет снимается, как только пользователь начал печатать другое слово.
+        val typedNow = currentWord().lowercase()
+        if (suppressedWord != null && typedNow.isNotEmpty() && typedNow != suppressedWord) {
+            suppressedWord = null
+        }
+
         if (!KeyboardSettings.suggestionsEnabled) {
             items = emptyList()
             primaryIndex = -1
