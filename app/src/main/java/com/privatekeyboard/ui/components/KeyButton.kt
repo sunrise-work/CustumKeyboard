@@ -213,16 +213,16 @@ fun RowScope.KeyButton(
             }
     ) {
         @Composable
-fun KeyFace(
-    label: String,
-    hint: String?,
-    background: Color,
-    textColor: Color,
-    style: KeyStyle,
-    radiusDp: Int,
-    fontSp: Int,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+KeyFace(
+        label = caption,
+        hint = hint,
+        background = background,
+        textColor = textColor,
+        style = KeyboardSettings.keyStyle,
+        radiusDp = KeyboardSettings.cornerRadiusDp,
+        fontSp = KeyboardSettings.fontSizeSp,
+        modifier = Modifier.fillMaxSize(),
+        icon = if (model.action == KeyAction.Emoji) Icons.Outlined.EmojiEmotions else null
 ) {
     val shape = RoundedCornerShape(radiusDp.dp)
     val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
