@@ -2,6 +2,11 @@ package com.privatekeyboard.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -207,24 +212,7 @@ fun RowScope.KeyButton(
                 )
             }
     ) {
-        KeyFace(
-            label = caption,
-            hint = hint,
-            background = background,
-            textColor = textColor,
-            style = KeyboardSettings.keyStyle,
-            radiusDp = KeyboardSettings.cornerRadiusDp,
-            fontSp = KeyboardSettings.fontSizeSp,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
-}
-
-/**
- * Визуал клавиши без жестов. Используется в клавиатуре и в превью настроек.
- * Прозрачность фона берётся из keyOpacityPct, текст остаётся непрозрачным.
- */
-@Composable
+        @Composable
 fun KeyFace(
     label: String,
     hint: String?,
@@ -233,7 +221,8 @@ fun KeyFace(
     style: KeyStyle,
     radiusDp: Int,
     fontSp: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
 ) {
     val shape = RoundedCornerShape(radiusDp.dp)
     val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
@@ -246,13 +235,78 @@ fun KeyFace(
             .then(if (style == KeyStyle.FLAT) Modifier.border(1.dp, outline, shape) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = fontSp.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center
+        if (icon != null) {
+            // Векторная иконка монохромная и окрашивается цветом темы.
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = fontSp.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+        }
+        if (hint != null) {
+            Text(
+                text = hint,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 5.dp),
+                color = textColor.copy(alpha = 0.5f),
+                fontSize = (fontSp * 0.6f).sp
+            )
+        }
+    }
+}
         )
+
+
+@Composable
+fun KeyFace(
+    label: String,
+    hint: String?,
+    background: Color,
+    textColor: Color,
+    style: KeyStyle,
+    radiusDp: Int,
+    fontSp: Int,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
+    val shape = RoundedCornerShape(radiusDp.dp)
+    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    val opacity = KeyboardSettings.keyOpacityPct / 100f
+    Box(
+        modifier = modifier
+            .then(if (style == KeyStyle.CARD) Modifier.shadow(3.dp, shape) else Modifier)
+            .clip(shape)
+            .background(background.copy(alpha = opacity))
+            .then(if (style == KeyStyle.FLAT) Modifier.border(1.dp, outline, shape) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (icon != null) {
+            // Векторная иконка монохромная и окрашивается цветом темы.
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = fontSp.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+        }
         if (hint != null) {
             Text(
                 text = hint,
