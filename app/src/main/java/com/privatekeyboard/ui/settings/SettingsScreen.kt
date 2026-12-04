@@ -736,10 +736,10 @@ private fun SwitchRow(
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
-
 private fun ToolbarButton.settingsIcon(): ImageVector = when (this) {
     ToolbarButton.CLIPBOARD -> Icons.Rounded.ContentPaste
     ToolbarButton.EDITOR -> Icons.Rounded.Edit
     ToolbarButton.TRANSLATOR -> Icons.Rounded.Translate
+    ToolbarButton.EMOJI -> Icons.Rounded.EmojiEmotions
     ToolbarButton.SETTINGS -> Icons.Rounded.Settings
 }
