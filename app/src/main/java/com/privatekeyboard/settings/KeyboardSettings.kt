@@ -111,6 +111,18 @@ object KeyboardSettings {
     var longPressMs: Int by reg(intPref("long_press_ms", 250, 150, 500))
     var swipeTypingEnabled: Boolean by reg(boolPref("swipe_typing", true))
 
+    /**
+     * Стартовый интервал повтора Backspace при удержании, мс.
+     * Чем меньше число, тем быстрее удаление.
+     */
+    var backspaceStartMs: Int by reg(intPref("bs_start_ms", 120, 40, 400))
+
+    /**
+     * Минимальный интервал повтора Backspace (потолок скорости), мс.
+     * Должен быть не больше backspaceStartMs; проверка находится в SettingsScreen.
+     */
+    var backspaceMaxMs: Int by reg(intPref("bs_max_ms", 30, 10, 200))
+
     // Звук и вибрация
     var vibrationMs: Int by reg(intPref("vibration_ms", 15, 0, 60))
     var keySound: Boolean by reg(boolPref("key_sound", false))
