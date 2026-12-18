@@ -607,6 +607,31 @@ private fun BehaviorSection() {
             range = 150f..500f,
             steps = 34
         ) { KeyboardSettings.longPressMs = ((it / 10f).roundToInt()) * 10 }
+
+        SliderRow(
+            title = "Начальная скорость удаления",
+            valueText = "${KeyboardSettings.backspaceStartMs} мс",
+            value = KeyboardSettings.backspaceStartMs.toFloat(),
+            range = 40f..400f,
+            steps = 35
+        ) { raw ->
+            val start = ((raw / 10f).roundToInt()) * 10
+            KeyboardSettings.backspaceStartMs = start
+            // Стартовый интервал не может быть короче потолка скорости.
+            if (KeyboardSettings.backspaceMaxMs > start) KeyboardSettings.backspaceMaxMs = start
+        }
+
+        SliderRow(
+            title = "Максимальная скорость удаления",
+            valueText = "${KeyboardSettings.backspaceMaxMs} мс",
+            value = KeyboardSettings.backspaceMaxMs.toFloat(),
+            range = 10f..200f,
+            steps = 18
+        ) { raw ->
+            val max = ((raw / 10f).roundToInt()) * 10
+            // Потолок не может быть медленнее стартовой скорости.
+            KeyboardSettings.backspaceMaxMs = max.coerceAtMost(KeyboardSettings.backspaceStartMs)
+        }
     }
 }
 
@@ -737,6 +762,7 @@ private fun SwitchRow(
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
+
 private fun ToolbarButton.settingsIcon(): ImageVector = when (this) {
     ToolbarButton.CLIPBOARD -> Icons.Rounded.ContentPaste
     ToolbarButton.EDITOR -> Icons.Rounded.Edit
