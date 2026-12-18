@@ -305,20 +305,25 @@ private suspend fun PointerInputScope.handleKeyGestures(
                     action()
                 }
             }
-
             var repeatJob: Job? = if (repeats) {
                 scope.launch {
                     delay(HOLD_DELAY_MS)
+                    var interval = KeyboardSettings.backspaceStartMs.toLong()
+                    val floor = KeyboardSettings.backspaceMaxMs.toLong()
+                    var deleted = 0
                     while (isActive) {
                         repeated = true
                         cb.onTap()
-                        delay(REPEAT_INTERVAL_MS)
+                        deleted++
+                        if (deleted % 2 == 0 && interval > floor) {
+                            interval = maxOf(floor, interval - ACCEL_STEP_MS)
+                        }
+                        delay(interval)
                     }
                 }
             } else {
                 null
             }
-
             while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
