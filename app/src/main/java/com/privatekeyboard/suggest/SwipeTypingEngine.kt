@@ -64,7 +64,6 @@ class SwipeTypingEngine(private val engine: WordEngine) {
         private const val FAR_SUB = 1.0
         private const val INDEL = 1.0
 
-        /** Максимальная нормированная ошибка, при которой слово ещё предлагается. */
         private const val MAX_NORM_COST = 0.55
 
         /** Бонус за частотность: самые частые слова получают до этой поправки. */
