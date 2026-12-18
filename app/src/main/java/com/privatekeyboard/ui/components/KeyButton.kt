@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 private const val HOLD_DELAY_MS = 350L
 private const val REPEAT_INTERVAL_MS = 50L
