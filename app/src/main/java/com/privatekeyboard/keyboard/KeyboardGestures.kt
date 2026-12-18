@@ -3,13 +3,7 @@ package com.privatekeyboard.keyboard
 import android.view.inputmethod.InputConnection
 import com.privatekeyboard.editor.TextEditorController
 
-/**
- * Жесты пробела и Backspace.
- *
- * Пробел: горизонтальный сдвиг двигает курсор пропорционально пройденному расстоянию.
- * Backspace: сдвиг влево выделяет целые слова перед курсором. Обратный сдвиг
- * снимает выделение. Удаление выполняется при отпускании, отмена возвращает текст.
- */
+
 class KeyboardGestures(
     private val editor: TextEditorController,
     private val connectionProvider: () -> InputConnection?
@@ -64,10 +58,7 @@ class KeyboardGestures(
         selectedLength = 0
     }
 
-    /**
-     * Сдвиг влево выделяет ещё одно слово, сдвиг вправо снимает последнее.
-     * Выделение делается через setSelection, текст пока не удаляется.
-     */
+
     fun onBackspaceDrag(x: Float) {
         val anchor = deleteAnchorX ?: return
         val delta = anchor - x
@@ -85,7 +76,6 @@ class KeyboardGestures(
         if (length == 0) ic.setSelection(cursor, cursor)
     }
 
-    /** Окончательное удаление выделенных слов при отпускании. */
     fun onBackspaceDragEnd() {
         val ic = connectionProvider()
         if (ic != null && selectedLength > 0) {
@@ -96,10 +86,7 @@ class KeyboardGestures(
         selectedLength = 0
     }
 
-    /**
-     * Отмена жеста (ACTION_CANCEL): снимаем выделение, текст не трогаем.
-     * Вызывать из KeyButton при отмене жеста, если он доступен.
-     */
+
     fun onBackspaceDragCancel() {
         val ic = connectionProvider()
         if (ic != null && selectedLength > 0) {
@@ -111,10 +98,7 @@ class KeyboardGestures(
         selectedLength = 0
     }
 
-    /**
-     * Возвращает длину фрагмента перед курсором, содержащего [count] слов,
-     * включая пробелы между ними. Выделение начинается с конца слова перед курсором.
-     */
+ 
     private fun wordsSpan(before: String, count: Int): Pair<Int, Int> {
         if (count <= 0 || before.isEmpty()) return 0 to 0
         var index = before.length
