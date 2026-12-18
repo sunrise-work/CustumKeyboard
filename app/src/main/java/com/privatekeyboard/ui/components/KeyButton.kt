@@ -254,6 +254,14 @@ fun KeyFace(
         }
     }
 }
+/**
+ * Один жест на клавишу. Решение о типе жеста принимается по мере движения:
+ * 1) после долгого нажатия палец управляет выбором в меню;
+ * 2) горизонтальный сдвиг по пробелу или Backspace двигает курсор или удаляет слова;
+ * 3) узкий конус вверх у клавиши с доп. символом — смахивание;
+ * 4) движение дальше порога свайпа — свайп-ввод, все точки с касания передаются в сетку.
+ * Долгое нажатие отменяется первым заметным движением, поэтому не перехватывает свайп.
+ */
 private suspend fun PointerInputScope.handleKeyGestures(
     callbacks: State<KeyCallbacks>,
     repeats: Boolean,
@@ -262,6 +270,7 @@ private suspend fun PointerInputScope.handleKeyGestures(
     val slop = SWIPE_SLOP_DP.dp.toPx()
     val flickSlop = FLICK_THRESHOLD_DP.dp.toPx()
     val typingSlop = SWIPE_TYPING_SLOP_DP.dp.toPx()
+    val flickCone = 0.5f
 
     coroutineScope {
         val scope = this
@@ -283,7 +292,12 @@ private suspend fun PointerInputScope.handleKeyGestures(
             var longFired = false
             var repeated = false
 
-            val longJob: Job? = cb.onLongPress?.let { action ->
+            // Точки жеста от касания до решения о типе. При старте свайпа они передаются в сетку,
+            // поэтому начало траектории не теряется.
+            val early = ArrayList<Offset>()
+            early.add(down.position)
+
+            var longJob: Job? = cb.onLongPress?.let { action ->
                 scope.launch {
                     delay(longPressMs())
                     longFired = true
@@ -292,7 +306,7 @@ private suspend fun PointerInputScope.handleKeyGestures(
                 }
             }
 
-            val repeatJob: Job? = if (repeats) {
+            var repeatJob: Job? = if (repeats) {
                 scope.launch {
                     delay(HOLD_DELAY_MS)
                     while (isActive) {
@@ -322,46 +336,64 @@ private suspend fun PointerInputScope.handleKeyGestures(
                     continue
                 }
 
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
-
-                if (!dragging && flickValue != null) {
-                    val nowFlicking = dy < -flickSlop && abs(dy) > abs(dx)
-                    if (nowFlicking != flicking) {
-                        flicking = nowFlicking
-                        if (flicking) {
-                            longJob?.cancel()
-                            repeatJob?.cancel()
-                        }
-                        cb.onFlickChange?.invoke(flicking)
-                    }
-                }
-
                 if (flicking) {
                     change.consume()
                     continue
                 }
 
-                if (!dragging && onSwipeStart != null && abs(dx) > typingSlop && abs(dx) > abs(dy)) {
-                    swiping = true
+                if (dragging) {
+                    change.consume()
+                    onDrag?.invoke(change.position.x)
+                    continue
+                }
+
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+                val dist = sqrt(dx * dx + dy * dy)
+                early.add(change.position)
+
+                // Заметное движение по клавише с функцией свайпа — это жест, а не удержание.
+                if (dist > slop && onSwipeStart != null) {
                     longJob?.cancel()
+                    longJob = null
+                }
+
+                // Пробел и Backspace: горизонтальный сдвиг.
+                if (onDragStart != null && abs(dx) > slop && abs(dx) > abs(dy)) {
+                    dragging = true
                     repeatJob?.cancel()
-                    cb.onPressEnd?.invoke()
-                    onSwipeStart(down.position)
-                    onSwipeMove?.invoke(change.position)
+                    repeatJob = null
+                    onDragStart(down.position.x)
+                    change.consume()
+                    onDrag?.invoke(change.position.x)
+                    continue
+                }
+
+                // Смахивание вверх в узком конусе.
+                if (flickValue != null && dy < -flickSlop && abs(dx) < abs(dy) * flickCone) {
+                    flicking = true
+                    longJob?.cancel()
+                    longJob = null
+                    repeatJob?.cancel()
+                    repeatJob = null
+                    cb.onFlickChange?.invoke(true)
                     change.consume()
                     continue
                 }
 
-                if (!dragging && onDragStart != null && abs(dx) > slop) {
-                    dragging = true
+                // Свайп-ввод слова: все накопленные точки передаются в сетку.
+                if (onSwipeStart != null && dist > typingSlop) {
+                    swiping = true
                     longJob?.cancel()
+                    longJob = null
                     repeatJob?.cancel()
-                    onDragStart(down.position.x)
-                }
-                if (dragging) {
+                    repeatJob = null
+                    cb.onPressEnd?.invoke()
+                    onSwipeStart(early[0])
+                    for (k in 1 until early.size) onSwipeMove?.invoke(early[k])
                     change.consume()
-                    onDrag?.invoke(change.position.x)
+                    early.clear()
+                    continue
                 }
             }
 
