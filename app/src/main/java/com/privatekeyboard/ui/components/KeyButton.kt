@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+private const val ACCEL_STEP_MS = 10L
 private const val HOLD_DELAY_MS = 350L
 private const val REPEAT_INTERVAL_MS = 50L
 private const val SWIPE_SLOP_DP = 12
